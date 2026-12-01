@@ -6,6 +6,7 @@ import { getUserPrefs } from "@/lib/prefs";
 import { parseScoreBands } from "@/lib/score-badge";
 import { parseStatusColors, isPlayStatus } from "@/lib/play-status";
 import { sortGames, DEFAULT_SORT, isSortValue, type SortValue } from "@/lib/sort-games";
+import { effectiveCoverUrl } from "@/lib/covers";
 import { DEFAULT_VIEW, isViewMode, type ViewMode } from "@/lib/view-mode";
 import { platformStatsKind, getPsnStats, getSteamStats } from "@/lib/platform-stats";
 import CollectionGrid from "@/components/CollectionGrid";
@@ -189,7 +190,7 @@ export default async function DashboardPage({
             id: g.id,
             title: g.title,
             platform: g.platform,
-            coverUrl: g.coverUrl,
+            coverUrl: effectiveCoverUrl(g),
             valueCibGbp: g.valueCibGbp ? Number(g.valueCibGbp) : null,
             valueLooseGbp: g.valueLooseGbp ? Number(g.valueLooseGbp) : null,
             score: g.aggregatedRating,

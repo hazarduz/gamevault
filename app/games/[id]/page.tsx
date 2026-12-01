@@ -8,6 +8,8 @@ import { PLATFORM_OPTIONS, isDigitalOnlyPlatform, mightHaveRaSupport } from "@/l
 import { PLAY_STATUS_OPTIONS } from "@/lib/play-status";
 import MediaIcon from "@/components/MediaIcon";
 import { TROPHY_TIER_COLORS, TROPHY_TIER_LABELS } from "@/lib/trophy-colors";
+import { effectiveCoverUrl } from "@/lib/covers";
+import type { IgdbSearchResult } from "@/lib/igdb";
 
 interface Trophy {
   id: string;
@@ -78,6 +80,8 @@ interface Game {
   publisher: string | null;
   igdbId: number | null;
   aggregatedRating: number | null;
+  customCoverSet: boolean;
+  coverImageUpdatedAt: string | null;
   valueLooseGbp: number | null;
   valueCibGbp: number | null;
   valueNewGbp: number | null;
@@ -127,6 +131,12 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   const [psnSearching, setPsnSearching] = useState(false);
   const [psnResults, setPsnResults] = useState<PsnSearchResult[] | null>(null);
   const [psnLinkingId, setPsnLinkingId] = useState<string | null>(null);
+  const [coverUploading, setCoverUploading] = useState(false);
+  const [matchOpen, setMatchOpen] = useState(false);
+  const [matchQuery, setMatchQuery] = useState("");
+  const [matchSearching, setMatchSearching] = useState(false);
+  const [matchResults, setMatchResults] = useState<IgdbSearchResult[] | null>(null);
+  const [matchApplyingId, setMatchApplyingId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -140,6 +150,9 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     setPsnSearchOpen(false);
     setPsnResults(null);
     setPsnQuery("");
+    setMatchOpen(false);
+    setMatchResults(null);
+    setMatchQuery("");
   }, [params.id]);
 
   async function patch(fields: Partial<Game>) {
@@ -355,17 +368,224 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     router.push("/");
   }
 
+  async function uploadCover(file: File) {
+    if (!game) return;
+    setCoverUploading(true);
+    setStatusMsg(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch(`/api/games/${game.id}/cover-image`, { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Upload failed");
+      setGame((g) => g && { ...g, customCoverSet: true, coverImageUpdatedAt: data.updatedAt });
+      setStatusMsg("Custom cover art saved.");
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setCoverUploading(false);
+    }
+  }
+
+  async function removeCover() {
+    if (!game || !game.customCoverSet) return;
+    if (!confirm("Remove the custom cover and go back to the official art?")) return;
+    setCoverUploading(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/games/${game.id}/cover-image`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Couldn't remove the custom cover.");
+      setGame((g) => g && { ...g, customCoverSet: false, coverImageUpdatedAt: null });
+      setStatusMsg("Back to the official art.");
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setCoverUploading(false);
+    }
+  }
+
+  async function searchMatch() {
+    if (!matchQuery.trim()) return;
+    setMatchSearching(true);
+    setMatchResults(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/igdb/search?q=${encodeURIComponent(matchQuery)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Search failed");
+      setMatchResults(data);
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setMatchSearching(false);
+    }
+  }
+
+  async function applyMatch(hit: IgdbSearchResult) {
+    if (!game) return;
+    setMatchApplyingId(hit.igdbId);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/igdb/search?igdbId=${hit.igdbId}`);
+      const detail = await res.json();
+      if (!res.ok) throw new Error(detail.error ?? "Couldn't load that match's details.");
+
+      const patchRes = await fetch(`/api/games/${game.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          igdbId: detail.igdbId,
+          title: detail.title,
+          coverUrl: detail.coverUrl,
+          releaseDate: detail.releaseDate,
+          summary: detail.summary,
+          genres: detail.genres,
+          developer: detail.developer,
+          publisher: detail.publisher,
+          aggregatedRating: detail.aggregatedRating,
+        }),
+      });
+      const updated = await patchRes.json();
+      if (!patchRes.ok) {
+        throw new Error(
+          updated.error === "Update failed"
+            ? "Couldn't apply that match — you may already have this game linked to another entry."
+            : updated.error ?? "Couldn't apply that match."
+        );
+      }
+      setGame((g) => g && { ...g, ...updated });
+      setMatchOpen(false);
+      setMatchResults(null);
+      setMatchQuery("");
+      setStatusMsg(`Re-matched to "${detail.title}".`);
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setMatchApplyingId(null);
+    }
+  }
+
   if (loading) return <p className="text-mute">Loading…</p>;
   if (!game) return <p className="text-mute">Game not found.</p>;
+
+  const coverSrc = effectiveCoverUrl(game);
 
   return (
     <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-[240px_1fr]">
       <div>
         <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-soft">
-          {game.coverUrl && (
-            <Image src={game.coverUrl} alt={game.title} fill className="object-cover" />
+          {coverSrc && <Image src={coverSrc} alt={game.title} fill className="object-cover" />}
+        </div>
+
+        <div className="mt-2 flex gap-2">
+          <label
+            className={`btn-secondary flex-1 cursor-pointer text-center text-xs ${
+              coverUploading ? "pointer-events-none opacity-60" : ""
+            }`}
+          >
+            {coverUploading ? "Saving…" : "Upload cover art"}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={coverUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) uploadCover(file);
+              }}
+            />
+          </label>
+          {game.customCoverSet && (
+            <button
+              type="button"
+              onClick={removeCover}
+              disabled={coverUploading}
+              className="btn-secondary text-xs"
+            >
+              Reset
+            </button>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setMatchOpen((v) => !v);
+            if (!matchOpen && !matchQuery) setMatchQuery(game.title);
+          }}
+          className="btn-secondary mt-2 w-full text-xs"
+        >
+          {matchOpen ? "Close match search" : "Change match"}
+        </button>
+
+        {matchOpen && (
+          <div className="mt-2 rounded-md border border-ink-line bg-ink p-3">
+            <p className="mb-2 text-xs text-mute">
+              Search IGDB and pick the right release — useful when the wrong
+              edition or a re-release got matched, or when you want fresh
+              official art.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="field flex-1"
+                placeholder="Search IGDB…"
+                value={matchQuery}
+                onChange={(e) => setMatchQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && searchMatch()}
+              />
+              <button
+                type="button"
+                onClick={searchMatch}
+                disabled={matchSearching}
+                className="btn-secondary whitespace-nowrap text-xs"
+              >
+                {matchSearching ? "Searching…" : "Search"}
+              </button>
+            </div>
+
+            {matchResults && (
+              matchResults.length === 0 ? (
+                <p className="mt-2 text-xs text-mute">No IGDB results for that.</p>
+              ) : (
+                <div className="mt-2 max-h-80 space-y-1 overflow-y-auto">
+                  {matchResults.map((hit) => {
+                    const busy = matchApplyingId !== null;
+                    const current = hit.igdbId === game.igdbId;
+                    return (
+                      <div
+                        key={hit.igdbId}
+                        className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-ink-soft"
+                      >
+                        <span className="min-w-0 truncate text-xs text-parchment">
+                          {hit.title}
+                          <span className="text-mute">
+                            {hit.releaseDate && ` · ${hit.releaseDate.slice(0, 4)}`}
+                            {hit.platforms.length > 0 &&
+                              ` · ${hit.platforms.slice(0, 3).join(", ")}`}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => applyMatch(hit)}
+                          disabled={busy || current}
+                          className="btn-primary flex-shrink-0 px-2 py-1 text-[11px]"
+                        >
+                          {matchApplyingId === hit.igdbId
+                            ? "Applying…"
+                            : current
+                            ? "Current"
+                            : "Use this"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            )}
+          </div>
+        )}
+
         {game.wishlist && (
           <button
             onClick={() => patch({ wishlist: false })}

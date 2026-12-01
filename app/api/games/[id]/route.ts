@@ -65,7 +65,13 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     iconGrayUrl: toHttps(a.iconGrayUrl),
   }));
 
-  return NextResponse.json({ ...res.game, trophies, achievements: fixedAchievements, retroAchievements });
+  const { coverImageData, ...gameWithoutCoverBlob } = res.game;
+  return NextResponse.json({
+    ...gameWithoutCoverBlob,
+    trophies,
+    achievements: fixedAchievements,
+    retroAchievements,
+  });
 }
 
 // Generic partial update — the edit page sends only the fields that changed.
@@ -80,6 +86,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   delete body.userId;
   delete body.createdAt;
   delete body.updatedAt;
+  // Custom cover art is only ever set through the dedicated
+  // cover-image route (it resizes/re-encodes on the way in).
+  delete body.coverImageData;
+  delete body.coverImageType;
+  delete body.customCoverSet;
+  delete body.coverImageUpdatedAt;
 
   const dateFields = ["releaseDate", "datePurchased", "valueUpdatedAt", "hltbUpdatedAt"];
   for (const f of dateFields) {
@@ -103,7 +115,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   try {
     const game = await prisma.game.update({ where: { id: params.id }, data: body });
-    return NextResponse.json(game);
+    const { coverImageData, ...gameWithoutCoverBlob } = game;
+    return NextResponse.json(gameWithoutCoverBlob);
   } catch {
     return NextResponse.json({ error: "Update failed" }, { status: 400 });
   }

@@ -102,6 +102,19 @@ model Game {
   publisher     String?
   aggregatedRating Float?          // IGDB's aggregated critic score (0-100)
 
+  // A user-supplied cover image, for when the IGDB/Steam/PSN art is low-res
+  // or just wrong. Stored in the DB (not a mounted volume) so it survives
+  // on the same backup/restore path as everything else, no compose changes
+  // needed. Served by its own route (app/api/games/[id]/cover-image) rather
+  // than inline here — see lib/covers.ts for the read-side precedence over
+  // `coverUrl`. `coverUrl` itself is left untouched by an upload, so
+  // removing the custom art or re-matching to a different IGDB game always
+  // has official art to fall back to.
+  customCoverSet      Boolean   @default(false)
+  coverImageData      Bytes?
+  coverImageType      String?
+  coverImageUpdatedAt DateTime?
+
   // --- Metacritic (manual or scraped separately) ---
   metacriticScore Int?
   metacriticUrl   String?

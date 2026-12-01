@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import GameCard from "@/components/GameCard";
+import { effectiveCoverUrl } from "@/lib/covers";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export default async function WishlistPage() {
               id={g.id}
               title={g.title}
               platform={g.platform}
-              coverUrl={g.coverUrl}
+              coverUrl={effectiveCoverUrl(g)}
               wishlist
               releaseDate={g.releaseDate ? g.releaseDate.toISOString() : null}
             />
