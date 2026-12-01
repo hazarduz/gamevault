@@ -520,69 +520,95 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         </button>
 
         {matchOpen && (
-          <div className="mt-2 rounded-md border border-ink-line bg-ink p-3">
-            <p className="mb-2 text-xs text-mute">
-              Search IGDB and pick the right release — useful when the wrong
-              edition or a re-release got matched, or when you want fresh
-              official art.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <input
-                className="field flex-1"
-                placeholder="Search IGDB…"
-                value={matchQuery}
-                onChange={(e) => setMatchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && searchMatch()}
-              />
-              <button
-                type="button"
-                onClick={searchMatch}
-                disabled={matchSearching}
-                className="btn-secondary whitespace-nowrap text-xs"
-              >
-                {matchSearching ? "Searching…" : "Search"}
-              </button>
-            </div>
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-12 sm:pt-20"
+            onClick={() => setMatchOpen(false)}
+          >
+            <div
+              className="w-full max-w-2xl rounded-card border border-ink-line bg-ink-soft p-4 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-parchment">
+                  Change match
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setMatchOpen(false)}
+                  className="text-lg leading-none text-mute hover:text-parchment"
+                  aria-label="Close"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="mb-3 mt-1 text-xs text-mute">
+                Search IGDB and pick the right release — useful when the wrong
+                edition or a re-release got matched, or when you want fresh
+                official art.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  autoFocus
+                  className="field flex-1"
+                  placeholder="Search IGDB…"
+                  value={matchQuery}
+                  onChange={(e) => setMatchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && searchMatch()}
+                />
+                <button
+                  type="button"
+                  onClick={searchMatch}
+                  disabled={matchSearching}
+                  className="btn-secondary whitespace-nowrap text-xs"
+                >
+                  {matchSearching ? "Searching…" : "Search"}
+                </button>
+              </div>
 
-            {matchResults && (
-              matchResults.length === 0 ? (
-                <p className="mt-2 text-xs text-mute">No IGDB results for that.</p>
-              ) : (
-                <div className="mt-2 max-h-80 space-y-1 overflow-y-auto">
-                  {matchResults.map((hit) => {
-                    const busy = matchApplyingId !== null;
-                    const current = hit.igdbId === game.igdbId;
-                    return (
-                      <div
-                        key={hit.igdbId}
-                        className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-ink-soft"
-                      >
-                        <span className="min-w-0 truncate text-xs text-parchment">
-                          {hit.title}
-                          <span className="text-mute">
-                            {hit.releaseDate && ` · ${hit.releaseDate.slice(0, 4)}`}
-                            {hit.platforms.length > 0 &&
-                              ` · ${hit.platforms.slice(0, 3).join(", ")}`}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => applyMatch(hit)}
-                          disabled={busy || current}
-                          className="btn-primary flex-shrink-0 px-2 py-1 text-[11px]"
+              {matchResults && (
+                matchResults.length === 0 ? (
+                  <p className="mt-3 text-xs text-mute">No IGDB results for that.</p>
+                ) : (
+                  <div className="mt-3 max-h-[65vh] space-y-1 overflow-y-auto">
+                    {matchResults.map((hit) => {
+                      const busy = matchApplyingId !== null;
+                      const current = hit.igdbId === game.igdbId;
+                      return (
+                        <div
+                          key={hit.igdbId}
+                          className="flex items-center gap-3 rounded-md px-2 py-2 hover:bg-ink-softer"
                         >
-                          {matchApplyingId === hit.igdbId
-                            ? "Applying…"
-                            : current
-                            ? "Current"
-                            : "Use this"}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )
-            )}
+                          <div className="relative h-20 w-14 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+                            {hit.coverUrl && (
+                              <Image src={hit.coverUrl} alt="" fill className="object-cover" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm text-parchment">{hit.title}</p>
+                            <p className="truncate text-xs text-mute">
+                              {hit.releaseDate ? hit.releaseDate.slice(0, 4) : "Release TBA"}
+                              {hit.platforms.length > 0 && ` · ${hit.platforms.join(", ")}`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => applyMatch(hit)}
+                            disabled={busy || current}
+                            className="btn-primary flex-shrink-0 px-3 py-1.5 text-xs"
+                          >
+                            {matchApplyingId === hit.igdbId
+                              ? "Applying…"
+                              : current
+                              ? "Current"
+                              : "Use this"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              )}
+            </div>
           </div>
         )}
 
