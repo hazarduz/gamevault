@@ -79,6 +79,7 @@ export default function SteamImport({
   const [progress, setProgress] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [playedOnly, setPlayedOnly] = useState(true);
   const [adding, setAdding] = useState(false);
   const [done, setDone] = useState<{ imported: number; skipped: number } | null>(null);
 
@@ -143,10 +144,11 @@ export default function SteamImport({
       }
       setRows(out);
       setProgress(null);
+      const playedCount = out.filter((r) => r.playtimeMinutes > 0).length;
       setMsg(
-        `${out.length} game${out.length === 1 ? "" : "s"} to review` +
-          (data.skipped ? `, ${data.skipped} already imported` : "") +
-          ". Untick anything you don't want, then add."
+        `${out.length} game${out.length === 1 ? "" : "s"} found` +
+          (data.skipped ? ` (${data.skipped} already imported)` : "") +
+          ` — ${playedCount} played. Untick anything you don't want, then add.`
       );
     } catch (e: any) {
       setProgress(null);
@@ -172,7 +174,7 @@ export default function SteamImport({
   }
 
   async function addAll() {
-    const games = rows
+    const games = visibleRows
       .filter((r) => r.include)
       .map((r) => {
         const m = r.matchIdx >= 0 ? r.matches[r.matchIdx] : undefined;
@@ -217,7 +219,9 @@ export default function SteamImport({
     }
   }
 
-  const includeCount = rows.filter((r) => r.include).length;
+  const visibleRows = playedOnly ? rows.filter((r) => r.playtimeMinutes > 0) : rows;
+  const includeCount = visibleRows.filter((r) => r.include).length;
+  const unplayedCount = rows.length - rows.filter((r) => r.playtimeMinutes > 0).length;
 
   return (
     <section className="rounded-card border border-ink-line bg-ink-soft p-5">
@@ -228,7 +232,6 @@ export default function SteamImport({
         <span className="text-parchment">PC</span>. Your Steam profile&rsquo;s
         &ldquo;Game details&rdquo; privacy must be set to Public.
       </p>
-
       {!available && (
         <p className="mt-3 text-xs text-amber">
           The site admin needs to add a Steam Web API key (and enable Steam
@@ -270,10 +273,22 @@ export default function SteamImport({
 
       {rows.length > 0 && (
         <div className="mt-5">
-          <div className="mb-3 flex items-center justify-between">
-            <p className="text-sm text-mute">
-              {rows.length} found · {includeCount} ticked
-            </p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm text-mute">
+                {visibleRows.length} shown · {includeCount} ticked
+                {playedOnly && unplayedCount > 0 ? ` · ${unplayedCount} unplayed hidden` : ""}
+              </p>
+              <label className="mt-1 flex items-center gap-1.5 text-xs text-mute">
+                <input
+                  type="checkbox"
+                  checked={playedOnly}
+                  onChange={(e) => setPlayedOnly(e.target.checked)}
+                  className="accent-amber"
+                />
+                Only show games I&rsquo;ve actually played
+              </label>
+            </div>
             <button
               type="button"
               onClick={addAll}
@@ -285,7 +300,7 @@ export default function SteamImport({
           </div>
 
           <div className="space-y-2">
-            {rows.map((r) => {
+            {visibleRows.map((r) => {
               const m = r.matchIdx >= 0 ? r.matches[r.matchIdx] : undefined;
               return (
                 <div

@@ -297,6 +297,24 @@ export function suggestGameId(
   return (pool.find((g) => looksLikePlayStation(g.platform)) ?? pool[0]).id;
 }
 
+// Maps PSN's raw trophyTitlePlatform (e.g. "PS5", "PS4,PS5", "PSVITA")
+// to one of GameVault's own platform names, for titles being added as a
+// brand new collection entry (see app/api/psn/import). A cross-gen title
+// lists several consoles comma-separated — pick the newest.
+const PSN_PLATFORM_PREFERENCE: [RegExp, string][] = [
+  [/ps5/i, "PlayStation 5"],
+  [/ps4/i, "PlayStation 4"],
+  [/ps3/i, "PlayStation 3"],
+  [/vita/i, "PlayStation Vita"],
+  [/psp/i, "PSP"],
+];
+export function mapPsnPlatformLabel(raw: string): string {
+  for (const [re, label] of PSN_PLATFORM_PREFERENCE) {
+    if (re.test(raw)) return label;
+  }
+  return "PlayStation 5"; // unrecognized — newest platform is the safest default
+}
+
 // --- Syncing one title's full trophy list -----------------------------
 
 export interface TrophyRow {

@@ -17,7 +17,7 @@ export async function POST() {
 
     // Imported here so a load-time failure in psn-api surfaces as a
     // catchable 502 rather than an HTML 500 for the whole route.
-    const { getOwnedPsnTitles, suggestGameId } = await import("@/lib/psn");
+    const { getOwnedPsnTitles, suggestGameId, mapPsnPlatformLabel } = await import("@/lib/psn");
     const prefs = await getUserPrefs(user.id);
 
     const [titles, games] = await Promise.all([
@@ -42,6 +42,7 @@ export async function POST() {
       npServiceName: t.npServiceName,
       psnName: t.name,
       psnPlatform: t.platform,
+      mappedPlatform: mapPsnPlatformLabel(t.platform),
       iconUrl: t.iconUrl,
       defined: t.defined,
       earned: t.earned,
