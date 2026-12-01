@@ -31,6 +31,12 @@ services:
       TWITCH_CLIENT_SECRET: ${TWITCH_CLIENT_SECRET}
       STEAM_API_KEY: ${STEAM_API_KEY}
       EXCHANGE_RATE_API: ${EXCHANGE_RATE_API}
+      # Optional: set CRON_SECRET (any random string) to turn on the
+      # scheduled sync that pulls in newly-played Steam/PSN games every
+      # few hours without needing to open Settings — see README. Leave
+      # it unset to keep everything manual, as before.
+      CRON_SECRET: ${CRON_SECRET}
+      CRON_SCHEDULE: ${CRON_SCHEDULE}
     ports:
       - "3000:3000"
 

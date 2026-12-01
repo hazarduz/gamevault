@@ -3,8 +3,10 @@ WORKDIR /app
 
 # Prisma's OpenSSL auto-detection is far more reliable on Debian (glibc)
 # than on Alpine (musl) — this avoids the whole binary-target guessing
-# game entirely.
-RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+# game entirely. cron + curl are for the optional scheduled sync (see
+# docker/entrypoint.sh) — a plain system cron job calling back into this
+# same container's own API, nothing external.
+RUN apt-get update -y && apt-get install -y openssl cron curl && rm -rf /var/lib/apt/lists/*
 
 COPY package.json ./
 COPY prisma ./prisma
@@ -21,4 +23,5 @@ EXPOSE 3000
 # compound unique in the multi-user change). --accept-data-loss lets those
 # through. Rebuilds here are always deliberate, so this is safe; just review
 # schema changes before deploying.
-CMD ["sh", "-c", "npx prisma db push --skip-generate --accept-data-loss && npm run start"]
+RUN chmod +x docker/entrypoint.sh
+CMD ["docker/entrypoint.sh"]

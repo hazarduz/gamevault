@@ -3,7 +3,10 @@ import { verifySessionToken, SESSION_COOKIE_NAME } from "@/lib/session-token";
 
 // Anything not in this list requires a valid session cookie.
 const PUBLIC_PATHS = ["/login"];
-const PUBLIC_API_PREFIXES = ["/api/auth/"];
+// /api/cron/ isn't actually public — it's gated by its own X-Cron-Secret
+// check inside the route (see app/api/cron/sync-all/route.ts) since the
+// scheduled job that calls it has no user session to send.
+const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/cron/"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

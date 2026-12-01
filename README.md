@@ -184,6 +184,25 @@ If a site changes shape, that one button starts failing and the rest of the app
 keeps working — you can always type the value in. Comments in each file point at
 what to check first.
 
+## Scheduled sync (optional)
+
+By default, pulling in newly-played Steam/PSN games only happens when you open
+Settings and press the scan buttons. Set `CRON_SECRET` (any random string — `openssl
+rand -hex 16` works) in `.env` to turn on an unattended version of that: a cron job
+inside the container hits `/api/cron/sync-all` on a schedule, which for every
+account adds any Steam game with playtime logged and any PSN title that doesn't
+already have an unambiguous match in the collection (one that does gets left for
+you to confirm in Settings instead — auto-linking a *fuzzy* guess with nobody
+watching risks attaching the wrong game's trophies). Default schedule is every 6
+hours; override with `CRON_SCHEDULE` (standard 5-field cron syntax, e.g. `0 */2 * *
+*` for every 2 hours). Leave `CRON_SECRET` unset and nothing changes — everything
+stays manual, as before.
+
+The job's own output lands in `docker compose logs app` (look for `[cron/sync-all]`
+lines). It never touches an existing game — only ever adds new rows — and never
+refreshes already-linked trophies/achievements; that's still the manual "sync"
+buttons in Settings.
+
 ## Local development (without Docker)
 
 ```bash
