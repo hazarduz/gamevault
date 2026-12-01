@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 const MAX = 1000;
 
-// POST /api/games/import { games: [{ igdbId?, title, platform, format?, steamAppId? }] }
+// POST /api/games/import { games: [{ igdbId?, title, platform, format?, steamAppId?, lastPlayed? }] }
 // Bulk-create from a review table (photo import, Steam library import).
 // Dedupes against the user's collection and within the payload — by
 // igdbId, by steamAppId, and by title+platform — and rows with an igdbId
@@ -50,6 +50,7 @@ export async function POST(req: NextRequest) {
       title: string;
       platform: string;
       format: "Physical" | "Digital";
+      lastPlayedAt: Date | null;
     };
     const rows: Row[] = [];
     let skipped = 0;
@@ -65,6 +66,8 @@ export async function POST(req: NextRequest) {
       const igdbId = Number.isInteger(n) && n > 0 ? n : null;
       const s = Number(raw?.steamAppId);
       const steamAppId = Number.isInteger(s) && s > 0 ? s : null;
+      const lp = Number(raw?.lastPlayed);
+      const lastPlayedAt = Number.isFinite(lp) && lp > 0 ? new Date(lp * 1000) : null;
       // PC rows are always Digital regardless of what the caller sent.
       const format = formatForPlatform(platform, raw?.format);
       const key = `${title.toLowerCase()}|${platform.toLowerCase()}`;
@@ -85,7 +88,7 @@ export async function POST(req: NextRequest) {
       }
       if (steamAppId != null) haveSteam.add(steamAppId);
       haveKey.add(key);
-      rows.push({ igdbId, steamAppId, title, platform, format });
+      rows.push({ igdbId, steamAppId, title, platform, format, lastPlayedAt });
     }
 
     if (rows.length === 0) {
@@ -115,6 +118,7 @@ export async function POST(req: NextRequest) {
         format: r.format,
         igdbId: r.igdbId,
         steamAppId: r.steamAppId,
+        lastPlayedAt: r.lastPlayedAt,
         coverUrl: d?.coverUrl ?? null,
         releaseDate: d?.releaseDate ? new Date(d.releaseDate) : null,
         summary: d?.summary ?? null,

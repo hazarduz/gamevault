@@ -38,6 +38,16 @@ model Game {
   datePurchased DateTime?
   purchasePriceGbp Decimal?       @db.Decimal(10, 2)
 
+  // When this game was last actually played, best-known from whichever
+  // integration tracks it: Steam's own last-played timestamp for a
+  // Steam-owned game, PSN's trophy-progress timestamp for a linked PSN
+  // title, or the most recent RetroAchievements unlock. Null if the game
+  // has none of those (manually added, or synced but never played).
+  // Deliberately NOT touched by a Steam achievements cross-link with no
+  // steamAppId of its own — that's reference data for a game owned on a
+  // different platform, not evidence it was played on Steam.
+  lastPlayedAt DateTime?
+
   // --- Current value (scraped or manual) ---
   valueLooseGbp   Decimal? @db.Decimal(10, 2)
   valueCibGbp     Decimal? @db.Decimal(10, 2)   // complete in box

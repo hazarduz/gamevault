@@ -75,6 +75,20 @@ export async function POST(req: NextRequest) {
         );
         const newOnes = played.filter((g) => !alreadyImported.has(g.appId));
 
+        // Refresh the "Recently played" timestamp for games already
+        // imported too, not just the new ones below — this fetch already
+        // has fresh data for the whole library.
+        await Promise.all(
+          owned
+            .filter((g) => alreadyImported.has(g.appId) && g.lastPlayed)
+            .map((g) =>
+              prisma.game.updateMany({
+                where: { userId: user.id, steamAppId: g.appId },
+                data: { lastPlayedAt: new Date(g.lastPlayed! * 1000) },
+              })
+            )
+        );
+
         for (const g of newOnes) {
           try {
             const hits = await searchIgdbGames(g.name).catch(() => []);
@@ -89,6 +103,7 @@ export async function POST(req: NextRequest) {
                 igdbId: match?.igdbId ?? null,
                 coverUrl: match?.coverUrl ?? null,
                 releaseDate: match?.releaseDate ? new Date(match.releaseDate) : null,
+                lastPlayedAt: g.lastPlayed ? new Date(g.lastPlayed * 1000) : null,
               },
             });
             summary.steamAdded++;

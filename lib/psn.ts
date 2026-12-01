@@ -449,6 +449,15 @@ export async function applyTrophySync(
   const platinumEarned = rows.some((r) => r.type === "platinum" && r.earned);
   const earnedCount = rows.filter((r) => r.earned).length;
 
+  // Best "last played" signal available for a PSN title: the most recent
+  // trophy unlock. No earned trophies yet (freshly linked, nothing popped
+  // so far) just means no signal — lastPlayedAt goes back to null rather
+  // than keeping a stale value from a different previous link.
+  const earnedDates = rows
+    .filter((r) => r.earned && r.earnedAt)
+    .map((r) => new Date(r.earnedAt as string).getTime());
+  const lastPlayedAt = earnedDates.length > 0 ? new Date(Math.max(...earnedDates)) : null;
+
   let playStatus: string | undefined;
   if (platinumEarned) {
     playStatus = "platinum";
@@ -480,6 +489,7 @@ export async function applyTrophySync(
         psnNpCommunicationId: npCommunicationId,
         psnNpServiceName: npServiceName,
         trophiesSyncedAt: new Date(),
+        lastPlayedAt,
         ...(playStatus ? { playStatus } : {}),
       },
     }),

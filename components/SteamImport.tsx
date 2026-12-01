@@ -22,12 +22,14 @@ interface SteamGame {
   steamAppId: number;
   name: string;
   playtimeMinutes: number;
+  lastPlayed: number | null;
 }
 
 interface Row {
   steamAppId: number;
   name: string;
   playtimeMinutes: number;
+  lastPlayed: number | null;
   matches: IgdbHit[];
   matchIdx: number; // -1 = "add as typed, no IGDB"
   platform: string;
@@ -134,6 +136,7 @@ export default function SteamImport({
             steamAppId: g.steamAppId,
             name: g.name,
             playtimeMinutes: g.playtimeMinutes,
+            lastPlayed: g.lastPlayed,
             matches,
             matchIdx: matches.length > 0 ? 0 : -1,
             platform: defaultPlatform(matches[0]),
@@ -184,6 +187,7 @@ export default function SteamImport({
           platform: r.platform,
           format: "Digital" as const,
           steamAppId: r.steamAppId,
+          lastPlayed: r.lastPlayed,
         };
       })
       .filter((g) => g.title && g.platform);

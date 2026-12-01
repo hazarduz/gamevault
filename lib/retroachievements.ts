@@ -310,6 +310,13 @@ export async function applyRaSync(
   const rows = await syncRaAchievements(raGameId, creds);
   const earnedCount = rows.filter((r) => r.earned).length;
 
+  // Best "last played" signal RA offers: the most recent unlock. No
+  // earned achievements yet just means no signal.
+  const earnedDates = rows
+    .filter((r) => r.earned && r.earnedAt)
+    .map((r) => new Date(r.earnedAt as string).getTime());
+  const lastPlayedAt = earnedDates.length > 0 ? new Date(Math.max(...earnedDates)) : null;
+
   await prisma.$transaction([
     prisma.retroAchievement.deleteMany({ where: { gameId } }),
     prisma.retroAchievement.createMany({
@@ -328,7 +335,7 @@ export async function applyRaSync(
     }),
     prisma.game.update({
       where: { id: gameId },
-      data: { raGameId, raSyncedAt: new Date() },
+      data: { raGameId, raSyncedAt: new Date(), lastPlayedAt },
     }),
   ]);
 

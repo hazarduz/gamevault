@@ -6,6 +6,7 @@ import type { Game } from "@prisma/client";
 // client-reference proxy.
 
 export const SORT_OPTIONS = [
+  { value: "played-desc", label: "Recently played" },
   { value: "name", label: "Name (A–Z)" },
   { value: "name-desc", label: "Name (Z–A)" },
   { value: "score-desc", label: "IGDB score (high → low)" },
@@ -26,7 +27,7 @@ const STATUS_ORDER: Record<string, number> = {
 
 export type SortValue = (typeof SORT_OPTIONS)[number]["value"];
 
-export const DEFAULT_SORT: SortValue = "name";
+export const DEFAULT_SORT: SortValue = "played-desc";
 
 export function isSortValue(v: string | undefined | null): v is SortValue {
   return !!v && SORT_OPTIONS.some((o) => o.value === v);
@@ -56,6 +57,8 @@ export function sortGames(games: Game[], sort: SortValue): Game[] {
 
   const sorted = [...games];
   switch (sort) {
+    case "played-desc":
+      return sorted.sort(desc((g) => g.lastPlayedAt?.getTime() ?? null));
     case "name-desc":
       return sorted.sort((a, b) => byName(b, a));
     case "score-desc":

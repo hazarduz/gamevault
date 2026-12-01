@@ -56,12 +56,28 @@ export async function POST() {
       ).map((g) => g.steamAppId as number)
     );
 
+    // Steam's own last-played timestamp, for the "Recently played" sort —
+    // refreshed here for already-imported games too, not just the new
+    // ones below, since this scan already has fresh data for the whole
+    // library.
+    await Promise.all(
+      owned
+        .filter((g) => alreadyImported.has(g.appId) && g.lastPlayed)
+        .map((g) =>
+          prisma.game.updateMany({
+            where: { userId: user.id, steamAppId: g.appId },
+            data: { lastPlayedAt: new Date(g.lastPlayed! * 1000) },
+          })
+        )
+    );
+
     const games = owned
       .filter((g) => !alreadyImported.has(g.appId))
       .map((g) => ({
         steamAppId: g.appId,
         name: g.name,
         playtimeMinutes: g.playtimeMinutes,
+        lastPlayed: g.lastPlayed,
       }));
 
     return NextResponse.json({
