@@ -2,12 +2,20 @@
 // app) reaches the data through two endpoints, and this mirrors that
 // flow exactly:
 //
-//   1. GET  /api/search/site/init?t=<ms>  -> { token, hpKey, hpVal }
+//   1. GET  /api/search/site/init?t=<ms>  -> { token, hpKey?, hpVal? }
 //   2. POST /api/search/site              with headers
 //        x-auth-token: <token>
-//        x-hp-key:     <hpKey>
+//        x-hp-key:     <hpKey>   (only when the init response sent one)
 //        x-hp-val:     <hpVal>
-//      and a search payload that also carries { [hpKey]: hpVal } inline.
+//      and, when present, a search payload that also carries
+//      { [hpKey]: hpVal } inline.
+//
+// hpKey/hpVal are a honeypot pair, not core auth — HLTB doesn't always
+// send them, so only `token` is required; treating hpKey as mandatory
+// (as this used to) breaks every lookup the moment HLTB omits it on a
+// given response, which is exactly what "init endpoint response was
+// missing the token fields" meant. Cross-checked against two other
+// HLTB client projects' recent fixes (late 2026) for the same breakage.
 //
 // The token embeds the caller's IP and User-Agent, so both requests must
 // go out from the same host (they do — this runs server-side) with the
@@ -45,8 +53,8 @@ function secondsToHours(value: unknown): number | null {
 
 async function getSearchCredentials(): Promise<{
   token: string;
-  hpKey: string;
-  hpVal: string;
+  hpKey: string | null;
+  hpVal: string | null;
 }> {
   const res = await fetch(`${HLTB_BASE}/api/search/site/init?t=${Date.now()}`, {
     headers: {
@@ -58,10 +66,12 @@ async function getSearchCredentials(): Promise<{
   if (!res.ok) throw new Error(`init endpoint returned ${res.status}`);
 
   const data = await res.json();
-  if (!data?.token || !data?.hpKey) {
-    throw new Error("init endpoint response was missing the token fields");
+  if (!data?.token) {
+    throw new Error("init endpoint response was missing the token field");
   }
-  return { token: data.token, hpKey: data.hpKey, hpVal: data.hpVal };
+  // hpKey/hpVal are an optional honeypot pair — HLTB doesn't always send
+  // them, and the search call below works fine without them when it doesn't.
+  return { token: data.token, hpKey: data.hpKey ?? null, hpVal: data.hpVal ?? null };
 }
 
 export async function searchHltb(query: string): Promise<HltbResult[]> {
@@ -97,8 +107,9 @@ export async function searchHltb(query: string): Promise<HltbResult[]> {
         randomizer: 0,
       },
       useCache: true,
-      // HLTB echoes this honeypot pair in the body as well as the headers.
-      [hpKey]: hpVal,
+      // HLTB echoes this honeypot pair in the body as well as the
+      // headers, when it sent one at all (see getSearchCredentials).
+      ...(hpKey ? { [hpKey]: hpVal } : {}),
     };
 
     const res = await fetch(`${HLTB_BASE}/api/search/site`, {
@@ -110,8 +121,7 @@ export async function searchHltb(query: string): Promise<HltbResult[]> {
         Origin: HLTB_BASE,
         Accept: "application/json",
         "x-auth-token": token,
-        "x-hp-key": hpKey,
-        "x-hp-val": hpVal,
+        ...(hpKey ? { "x-hp-key": hpKey, "x-hp-val": hpVal ?? "" } : {}),
       },
       body: JSON.stringify(body),
     });
