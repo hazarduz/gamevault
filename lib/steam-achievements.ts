@@ -164,14 +164,25 @@ export interface AchievementRow {
   earnedAt: string | null; // ISO
 }
 
-// Steam's schema API still hands these back as plain http:// URLs. Browsers
-// on an HTTPS site (the normal case for a self-hosted GameVault exposed to
-// the internet) auto-upgrade an <img> request like that to https and, if
-// anything about that upgrade doesn't go cleanly, drop the image rather than
-// falling back to http — so every achievement icon renders blank. The same
-// Akamai/Steam CDN host serves https fine, so just upgrade the scheme here.
+// Steam's schema API still hands these back on the old
+// "<host>/steamcommunity/public/images/apps/<appid>/<hash>.jpg" path (plain
+// http://, on the retired steamcdn-a.akamaihd.net host, or sometimes on a
+// current Akamai/Fastly host but still under the old path) — that path is
+// gone, and every host serving it now 404s, which is why every achievement
+// icon rendered blank regardless of scheme. Confirmed by hand against a live
+// icon: the file still exists, just under
+// "shared.fastly.steamstatic.com/community_assets/images/apps/<appid>/<hash>.jpg"
+// — same appid/hash, new prefix. Rewrite that, and upgrade any remaining
+// bare http:// to https while we're at it.
+const LEGACY_ICON_PATH = /^https?:\/\/[^/]+\/steamcommunity\/public\/images\/apps\//i;
+const CURRENT_ICON_PREFIX = "https://shared.fastly.steamstatic.com/community_assets/images/apps/";
+
 export function toHttps(url: string | null): string | null {
-  return url ? url.replace(/^http:\/\//i, "https://") : null;
+  if (!url) return null;
+  if (LEGACY_ICON_PATH.test(url)) {
+    return url.replace(LEGACY_ICON_PATH, CURRENT_ICON_PREFIX);
+  }
+  return url.replace(/^http:\/\//i, "https://");
 }
 
 async function fetchSchema(
