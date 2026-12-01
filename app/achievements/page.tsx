@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/session";
 import { getUserPrefs } from "@/lib/prefs";
 import { getPsnTrophySummary } from "@/lib/psn";
 import { TROPHY_TIER_COLORS, TROPHY_TIER_LABELS, type TrophyTier } from "@/lib/trophy-colors";
+import { toHttps } from "@/lib/steam-achievements";
 import AchievementsFilters from "@/components/AchievementsFilters";
 
 export const dynamic = "force-dynamic";
@@ -92,7 +93,7 @@ export default async function AchievementsPage({
       key: `achievement-${a.id}`,
       kind: "achievement",
       name: a.name,
-      iconUrl: a.iconUrl,
+      iconUrl: toHttps(a.iconUrl),
       earnedAt: a.earnedAt?.toISOString() ?? null,
       tier: null,
       points: null,

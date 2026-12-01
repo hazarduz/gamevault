@@ -164,6 +164,16 @@ export interface AchievementRow {
   earnedAt: string | null; // ISO
 }
 
+// Steam's schema API still hands these back as plain http:// URLs. Browsers
+// on an HTTPS site (the normal case for a self-hosted GameVault exposed to
+// the internet) auto-upgrade an <img> request like that to https and, if
+// anything about that upgrade doesn't go cleanly, drop the image rather than
+// falling back to http — so every achievement icon renders blank. The same
+// Akamai/Steam CDN host serves https fine, so just upgrade the scheme here.
+export function toHttps(url: string | null): string | null {
+  return url ? url.replace(/^http:\/\//i, "https://") : null;
+}
+
 async function fetchSchema(
   appId: number,
   apiKey: string
@@ -180,8 +190,8 @@ async function fetchSchema(
     sortOrder: i,
     name: String(a?.displayName ?? a?.name ?? "Unknown achievement"),
     description: a?.description ?? null,
-    iconUrl: a?.icon ?? null,
-    iconGrayUrl: a?.icongray ?? null,
+    iconUrl: toHttps(a?.icon ?? null),
+    iconGrayUrl: toHttps(a?.icongray ?? null),
   }));
 }
 

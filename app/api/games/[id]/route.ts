@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { isDigitalOnlyPlatform } from "@/lib/platforms";
+import { toHttps } from "@/lib/steam-achievements";
 
 // Returns the game only if it belongs to the signed-in user; otherwise a
 // 404 (never reveal that another user's id exists).
@@ -55,7 +56,16 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       : [],
   ]);
 
-  return NextResponse.json({ ...res.game, trophies, achievements, retroAchievements });
+  // Rows synced before the http→https icon fix (see lib/steam-achievements.ts)
+  // still have the old scheme on disk; upgrade on the way out so existing
+  // data doesn't need a re-sync to display.
+  const fixedAchievements = achievements.map((a) => ({
+    ...a,
+    iconUrl: toHttps(a.iconUrl),
+    iconGrayUrl: toHttps(a.iconGrayUrl),
+  }));
+
+  return NextResponse.json({ ...res.game, trophies, achievements: fixedAchievements, retroAchievements });
 }
 
 // Generic partial update — the edit page sends only the fields that changed.
