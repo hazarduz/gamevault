@@ -31,10 +31,34 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   });
 }
 
-// POST /api/games/[id]/cover-image — multipart/form-data, field "file".
-// Resizes/re-encodes server-side (sharp is already a dependency for
-// next/image) so the stored blob stays small regardless of what was
-// uploaded.
+// Hosts a `{ imageUrl }` JSON POST may fetch from — deliberately not
+// "any URL", to keep this endpoint from being an open SSRF proxy. Only
+// ever populated by this app's own SteamGridDB picker (lib/steamgriddb.ts),
+// never a free-text field in the UI.
+const ALLOWED_IMAGE_HOSTS = [/(^|\.)steamgriddb\.com$/i];
+
+async function storeCoverImage(gameId: string, input: Buffer) {
+  const sharp = (await import("sharp")).default;
+  const resized = await sharp(input)
+    .resize({ width: MAX_WIDTH, height: MAX_HEIGHT, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 85 })
+    .toBuffer();
+
+  await prisma.game.update({
+    where: { id: gameId },
+    data: {
+      coverImageData: resized,
+      coverImageType: "image/webp",
+      customCoverSet: true,
+      coverImageUpdatedAt: new Date(),
+    },
+  });
+}
+
+// POST /api/games/[id]/cover-image — either multipart/form-data (field
+// "file", a manual upload) or application/json ({ imageUrl }, picked from
+// a SteamGridDB search). Either way resizes/re-encodes server-side (sharp
+// is already a dependency for next/image) so the stored blob stays small.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
@@ -44,11 +68,52 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  const contentType = req.headers.get("content-type") || "";
+
+  if (contentType.includes("application/json")) {
+    const body = await req.json().catch(() => null);
+    const imageUrl = typeof body?.imageUrl === "string" ? body.imageUrl : null;
+    if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
+
+    let parsed: URL;
+    try {
+      parsed = new URL(imageUrl);
+    } catch {
+      return NextResponse.json({ error: "Not a valid URL." }, { status: 400 });
+    }
+    if (parsed.protocol !== "https:" || !ALLOWED_IMAGE_HOSTS.some((re) => re.test(parsed.hostname))) {
+      return NextResponse.json({ error: "That image host isn't allowed." }, { status: 400 });
+    }
+
+    try {
+      const imgRes = await fetch(parsed.toString(), { cache: "no-store" });
+      if (!imgRes.ok) throw new Error(`Fetching that image returned ${imgRes.status}.`);
+      const contentLength = Number(imgRes.headers.get("content-length") ?? 0);
+      if (contentLength > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: "That image is too large." }, { status: 400 });
+      }
+      const input = Buffer.from(await imgRes.arrayBuffer());
+      if (input.byteLength > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: "That image is too large." }, { status: 400 });
+      }
+      await storeCoverImage(params.id, input);
+      return NextResponse.json({ ok: true, updatedAt: new Date().toISOString() });
+    } catch (e: any) {
+      return NextResponse.json(
+        { error: e?.message || "Couldn't fetch or read that image." },
+        { status: 400 }
+      );
+    }
+  }
+
   let form: FormData;
   try {
     form = await req.formData();
   } catch {
-    return NextResponse.json({ error: "Expected multipart/form-data." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Expected multipart/form-data or a JSON { imageUrl }." },
+      { status: 400 }
+    );
   }
   const file = form.get("file");
   if (!(file instanceof Blob)) {
@@ -65,23 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   try {
-    const sharp = (await import("sharp")).default;
-    const input = Buffer.from(await file.arrayBuffer());
-    const resized = await sharp(input)
-      .resize({ width: MAX_WIDTH, height: MAX_HEIGHT, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 85 })
-      .toBuffer();
-
-    await prisma.game.update({
-      where: { id: params.id },
-      data: {
-        coverImageData: resized,
-        coverImageType: "image/webp",
-        customCoverSet: true,
-        coverImageUpdatedAt: new Date(),
-      },
-    });
-
+    await storeCoverImage(params.id, Buffer.from(await file.arrayBuffer()));
     return NextResponse.json({ ok: true, updatedAt: new Date().toISOString() });
   } catch (e: any) {
     return NextResponse.json(

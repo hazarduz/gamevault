@@ -53,6 +53,15 @@ account has its own completely separate collection.
   achievements, "perfect" games (100% unlocked) and how many of your PC games
   have achievement data yet, tallied from those already synced — "Refresh"
   runs a sync across the rest.
+- **Steam Store / SteamGridDB fallback metadata** — on a game's page, "Change
+  match" also takes a pasted Steam Store URL for when IGDB has no match (or
+  the wrong one): pulls the title, description, genres, and critic score
+  straight from Steam's own storefront, no API key needed. Separately, "Search
+  SteamGridDB for art" (shown once an admin adds a free
+  [SteamGridDB API key](https://www.steamgriddb.com/profile/preferences/api) in
+  Settings) finds proper portrait cover art for a game whose IGDB cover is
+  low-res or missing — searched by title, or pulled directly if the game is
+  already linked to a Steam app.
 - **Currently Free** — a page of free-to-keep games from the Epic Games Store and
   cross-platform giveaway round-ups (GamerPower). Cached in the database and
   refreshed on the first visit after it goes stale (interval set in Settings,

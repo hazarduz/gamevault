@@ -43,6 +43,7 @@ interface Instance {
   freeGamesTtlHours: number;
   steamImportEnabled: boolean;
   hasSteamApiKey: boolean;
+  hasSteamGridDbApiKey: boolean;
   priceChartingEnabled: boolean;
   currencyApiUrl: string;
 }
@@ -65,6 +66,7 @@ export default function SettingsPage() {
 
   const [twitchSecretInput, setTwitchSecretInput] = useState("");
   const [steamKeyInput, setSteamKeyInput] = useState("");
+  const [steamGridDbKeyInput, setSteamGridDbKeyInput] = useState("");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newUsername, setNewUsername] = useState("");
@@ -122,7 +124,11 @@ export default function SettingsPage() {
   }
 
   async function saveInstance(
-    patch: Partial<Instance> & { twitchClientSecret?: string; steamApiKey?: string }
+    patch: Partial<Instance> & {
+      twitchClientSecret?: string;
+      steamApiKey?: string;
+      steamGridDbApiKey?: string;
+    }
   ) {
     setStatusMsg(null);
     const res = await fetch("/api/settings", {
@@ -138,6 +144,7 @@ export default function SettingsPage() {
     setInstance(data);
     setTwitchSecretInput("");
     setSteamKeyInput("");
+    setSteamGridDbKeyInput("");
     setStatusMsg("Saved.");
   }
 
@@ -931,6 +938,43 @@ export default function SettingsPage() {
                   value={steamKeyInput}
                   onChange={(e) => setSteamKeyInput(e.target.value)}
                   onBlur={() => steamKeyInput && saveInstance({ steamApiKey: steamKeyInput })}
+                />
+              </div>
+            </section>
+
+            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
+              <h2 className="font-display text-lg font-bold text-parchment">SteamGridDB</h2>
+              <p className="mt-1 text-sm text-mute">
+                Lets a game's page search SteamGridDB for proper portrait cover
+                art — useful when IGDB's own cover is low-res, cropped oddly,
+                or missing. One personal API key covers the whole instance; get
+                a free one at{" "}
+                <a
+                  className="text-amber underline"
+                  href="https://www.steamgriddb.com/profile/preferences/api"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  steamgriddb.com/profile/preferences/api
+                </a>
+                .
+              </p>
+              <div className="mt-4">
+                <label className="label">
+                  SteamGridDB API key{" "}
+                  {instance.hasSteamGridDbApiKey && (
+                    <span className="text-xs text-mute">(currently set)</span>
+                  )}
+                </label>
+                <input
+                  type="password"
+                  className="field"
+                  placeholder={instance.hasSteamGridDbApiKey ? "••••••••" : ""}
+                  value={steamGridDbKeyInput}
+                  onChange={(e) => setSteamGridDbKeyInput(e.target.value)}
+                  onBlur={() =>
+                    steamGridDbKeyInput && saveInstance({ steamGridDbApiKey: steamGridDbKeyInput })
+                  }
                 />
               </div>
             </section>

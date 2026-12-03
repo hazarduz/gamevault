@@ -22,6 +22,7 @@ export async function updateSettings(data: {
   freeGamesTtlHours?: number;
   steamImportEnabled?: boolean;
   steamApiKey?: string | null;
+  steamGridDbApiKey?: string | null;
   priceChartingEnabled?: boolean;
   currencyApiUrl?: string | null;
   scoreBadgeEnabled?: boolean;
@@ -57,4 +58,11 @@ export async function getTwitchCredentials() {
 export async function getSteamApiKey(): Promise<string> {
   const settings = await getSettings();
   return settings.steamApiKey || process.env.STEAM_API_KEY || "";
+}
+
+// SteamGridDB — same database-first-then-env-var pattern as the Steam Web
+// API key above.
+export async function getSteamGridDbApiKey(): Promise<string> {
+  const settings = await getSettings();
+  return settings.steamGridDbApiKey || process.env.STEAMGRIDDB_API_KEY || "";
 }

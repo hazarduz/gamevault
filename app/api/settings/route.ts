@@ -21,6 +21,7 @@ function serialize(
     freeGamesTtlHours: settings.freeGamesTtlHours,
     steamImportEnabled: settings.steamImportEnabled,
     hasSteamApiKey: !!(settings.steamApiKey || process.env.STEAM_API_KEY),
+    hasSteamGridDbApiKey: !!(settings.steamGridDbApiKey || process.env.STEAMGRIDDB_API_KEY),
     priceChartingEnabled: settings.priceChartingEnabled,
     currencyApiUrl: settings.currencyApiUrl ?? "",
   };
@@ -59,6 +60,9 @@ export async function PATCH(req: NextRequest) {
   // string means "leave it as-is", not "clear it".
   if (typeof body.steamApiKey === "string" && body.steamApiKey !== "") {
     data.steamApiKey = body.steamApiKey.trim();
+  }
+  if (typeof body.steamGridDbApiKey === "string" && body.steamGridDbApiKey !== "") {
+    data.steamGridDbApiKey = body.steamGridDbApiKey.trim();
   }
   if (typeof body.priceChartingEnabled === "boolean")
     data.priceChartingEnabled = body.priceChartingEnabled;

@@ -10,6 +10,8 @@ import MediaIcon from "@/components/MediaIcon";
 import { TROPHY_TIER_COLORS, TROPHY_TIER_LABELS } from "@/lib/trophy-colors";
 import { effectiveCoverUrl } from "@/lib/covers";
 import type { IgdbSearchResult } from "@/lib/igdb";
+import type { SteamStoreDetail } from "@/lib/steam-store";
+import type { GridCandidate } from "@/lib/steamgriddb";
 
 interface Trophy {
   id: string;
@@ -137,6 +139,16 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   const [matchSearching, setMatchSearching] = useState(false);
   const [matchResults, setMatchResults] = useState<IgdbSearchResult[] | null>(null);
   const [matchApplyingId, setMatchApplyingId] = useState<number | null>(null);
+  const [storeUrlInput, setStoreUrlInput] = useState("");
+  const [storeLookupBusy, setStoreLookupBusy] = useState(false);
+  const [storeResult, setStoreResult] = useState<SteamStoreDetail | null>(null);
+  const [storeApplying, setStoreApplying] = useState(false);
+  const [hasSteamGridDb, setHasSteamGridDb] = useState(false);
+  const [gridOpen, setGridOpen] = useState(false);
+  const [gridQuery, setGridQuery] = useState("");
+  const [gridSearching, setGridSearching] = useState(false);
+  const [gridResults, setGridResults] = useState<GridCandidate[] | null>(null);
+  const [gridApplyingId, setGridApplyingId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -153,7 +165,19 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     setMatchOpen(false);
     setMatchResults(null);
     setMatchQuery("");
+    setStoreUrlInput("");
+    setStoreResult(null);
+    setGridOpen(false);
+    setGridResults(null);
+    setGridQuery("");
   }, [params.id]);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => setHasSteamGridDb(!!d.hasSteamGridDbApiKey))
+      .catch(() => {});
+  }, []);
 
   async function patch(fields: Partial<Game>) {
     setSaving(true);
@@ -465,6 +489,111 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     }
   }
 
+  async function lookupSteamStore() {
+    if (!storeUrlInput.trim()) return;
+    setStoreLookupBusy(true);
+    setStoreResult(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/steam-store/lookup?url=${encodeURIComponent(storeUrlInput)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Lookup failed");
+      setStoreResult(data);
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setStoreLookupBusy(false);
+    }
+  }
+
+  async function applyStoreMatch() {
+    if (!game || !storeResult) return;
+    setStoreApplying(true);
+    setStatusMsg(null);
+    try {
+      const patchBody: Record<string, unknown> = {
+        title: storeResult.title,
+        coverUrl: storeResult.coverUrl,
+        releaseDate: storeResult.releaseDate,
+        summary: storeResult.summary,
+        genres: storeResult.genres,
+        developer: storeResult.developer,
+        publisher: storeResult.publisher,
+      };
+      if (storeResult.aggregatedRating != null) patchBody.aggregatedRating = storeResult.aggregatedRating;
+      if (!game.steamAppId) patchBody.steamAppId = storeResult.steamAppId;
+
+      const res = await fetch(`/api/games/${game.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchBody),
+      });
+      const updated = await res.json();
+      if (!res.ok) {
+        throw new Error(
+          updated.error === "Update failed"
+            ? "Couldn't apply that — the Steam app may already be linked to another game in your collection."
+            : updated.error ?? "Couldn't apply that."
+        );
+      }
+      setGame((g) => g && { ...g, ...updated });
+      setMatchOpen(false);
+      setStoreResult(null);
+      setStoreUrlInput("");
+      setStatusMsg(`Applied metadata from the Steam Store for "${storeResult.title}".`);
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setStoreApplying(false);
+    }
+  }
+
+  async function searchGrids() {
+    if (!game) return;
+    setGridSearching(true);
+    setGridResults(null);
+    setStatusMsg(null);
+    try {
+      const params = new URLSearchParams();
+      if (game.steamAppId) params.set("appid", String(game.steamAppId));
+      else if (gridQuery.trim()) params.set("q", gridQuery.trim());
+      else {
+        setGridSearching(false);
+        return;
+      }
+      const res = await fetch(`/api/steamgriddb/search?${params.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Search failed");
+      setGridResults(data);
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setGridSearching(false);
+    }
+  }
+
+  async function applyGrid(candidate: GridCandidate) {
+    if (!game) return;
+    setGridApplyingId(candidate.id);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(`/api/games/${game.id}/cover-image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl: candidate.url }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Couldn't apply that cover.");
+      setGame((g) => g && { ...g, customCoverSet: true, coverImageUpdatedAt: data.updatedAt });
+      setGridOpen(false);
+      setStatusMsg("Custom cover art saved from SteamGridDB.");
+    } catch (e: any) {
+      setStatusMsg(e.message);
+    } finally {
+      setGridApplyingId(null);
+    }
+  }
+
   if (loading) return <p className="text-mute">Loading…</p>;
   if (!game) return <p className="text-mute">Game not found.</p>;
 
@@ -507,6 +636,102 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
             </button>
           )}
         </div>
+
+        {hasSteamGridDb && (
+          <button
+            type="button"
+            onClick={() => {
+              setGridOpen(true);
+              if (!gridQuery) setGridQuery(game.title);
+            }}
+            className="btn-secondary mt-2 w-full text-xs"
+          >
+            Search SteamGridDB for art
+          </button>
+        )}
+
+        {gridOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-12 sm:pt-20"
+            onClick={() => setGridOpen(false)}
+          >
+            <div
+              className="w-full max-w-3xl rounded-card border border-ink-line bg-ink-soft p-4 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-parchment">
+                  SteamGridDB cover art
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setGridOpen(false)}
+                  className="text-lg leading-none text-mute hover:text-parchment"
+                  aria-label="Close"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {game.steamAppId ? (
+                <p className="mb-2 mt-1 text-xs text-mute">
+                  Showing art for this game's linked Steam app.
+                </p>
+              ) : (
+                <p className="mb-2 mt-1 text-xs text-mute">
+                  Search by title — picks up the top few matches' art, not
+                  just the first guess.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {!game.steamAppId && (
+                  <input
+                    autoFocus
+                    className="field flex-1"
+                    placeholder="Search SteamGridDB…"
+                    value={gridQuery}
+                    onChange={(e) => setGridQuery(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && searchGrids()}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={searchGrids}
+                  disabled={gridSearching}
+                  className="btn-secondary whitespace-nowrap text-xs"
+                >
+                  {gridSearching ? "Searching…" : game.steamAppId ? "Load art" : "Search"}
+                </button>
+              </div>
+
+              {gridResults && (
+                gridResults.length === 0 ? (
+                  <p className="mt-3 text-xs text-mute">No SteamGridDB art found.</p>
+                ) : (
+                  <div className="mt-3 grid max-h-[65vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+                    {gridResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => applyGrid(c)}
+                        disabled={gridApplyingId !== null}
+                        className="group relative aspect-[3/4] overflow-hidden rounded border border-ink-line hover:border-amber"
+                      >
+                        {/* Plain <img>: SteamGridDB's CDN isn't worth adding to next.config. */}
+                        <img src={c.thumb} alt="" className="h-full w-full object-cover" />
+                        {gridApplyingId === c.id && (
+                          <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-xs text-parchment">
+                            Applying…
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        )}
 
         <button
           type="button"
@@ -608,6 +833,62 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                   </div>
                 )
               )}
+
+              <div className="mt-4 border-t border-ink-line pt-3">
+                <p className="mb-2 text-xs text-mute">
+                  Not on IGDB, or matched wrong? Paste its Steam Store page
+                  instead — pulls the title, description, genres, and (when
+                  IGDB has none) a critic score, plus a fallback cover.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    className="field flex-1"
+                    placeholder="https://store.steampowered.com/app/..."
+                    value={storeUrlInput}
+                    onChange={(e) => setStoreUrlInput(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && lookupSteamStore()}
+                  />
+                  <button
+                    type="button"
+                    onClick={lookupSteamStore}
+                    disabled={storeLookupBusy}
+                    className="btn-secondary whitespace-nowrap text-xs"
+                  >
+                    {storeLookupBusy ? "Looking up…" : "Look up"}
+                  </button>
+                </div>
+
+                {storeResult && (
+                  <div className="mt-2 flex items-center gap-3 rounded-md border border-ink-line px-2 py-2">
+                    <div className="h-14 w-24 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+                      {storeResult.coverUrl && (
+                        // Plain <img>: Steam's store CDN isn't worth adding to next.config.
+                        <img
+                          src={storeResult.coverUrl}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-parchment">{storeResult.title}</p>
+                      <p className="truncate text-xs text-mute">
+                        {storeResult.releaseDate ? storeResult.releaseDate.slice(0, 4) : "Release TBA"}
+                        {storeResult.aggregatedRating != null &&
+                          ` · Metacritic ${Math.round(storeResult.aggregatedRating)}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={applyStoreMatch}
+                      disabled={storeApplying}
+                      className="btn-primary flex-shrink-0 px-3 py-1.5 text-xs"
+                    >
+                      {storeApplying ? "Applying…" : "Apply"}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
