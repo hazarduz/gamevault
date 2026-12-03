@@ -19,7 +19,12 @@ import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 50;
+// Divisible by every fixed column count the grid uses (2, 3, 4, 6 — see
+// CollectionGrid's LARGE_GRID_CLASS/SMALL_GRID_CLASS), so a page always
+// ends on a complete row instead of a trailing partial one, at least up
+// to the point the large grid switches to auto-fill columns sized off
+// the actual browser width in pixels — not knowable here, server-side.
+const PAGE_SIZE = 48;
 
 export default async function DashboardPage({
   searchParams,
