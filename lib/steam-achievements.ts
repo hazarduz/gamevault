@@ -294,14 +294,33 @@ export interface ApplyAchievementResult {
 
 // Links `gameId` to Steam app `appId` (if not already) and replaces its
 // achievement list with a fresh sync.
+//
+// Steam has no platform-level "platinum" concept, but 100% of a game's
+// achievements is the same milestone in spirit — same playStatus value,
+// same animated trophy marker (StatusMark.tsx), same treatment as a PSN
+// platinum. Corrected back down on a later sync if a game update adds new
+// achievements that un-100%-it, mirroring applyTrophySync's handling of a
+// bad PSN re-link — only ever touches a "platinum" status this same sync
+// mechanism could have set.
 export async function applyAchievementSync(
   gameId: string,
   appId: number,
   steamId64: string,
   apiKey: string
 ): Promise<ApplyAchievementResult> {
-  const rows = await syncSteamAchievements(appId, steamId64, apiKey);
+  const [rows, game] = await Promise.all([
+    syncSteamAchievements(appId, steamId64, apiKey),
+    prisma.game.findUnique({ where: { id: gameId }, select: { playStatus: true } }),
+  ]);
   const earnedCount = rows.filter((r) => r.earned).length;
+  const allEarned = rows.length > 0 && earnedCount === rows.length;
+
+  let playStatus: string | undefined;
+  if (allEarned) {
+    playStatus = "platinum";
+  } else if (game?.playStatus === "platinum") {
+    playStatus = earnedCount > 0 ? "in_progress" : "unplayed";
+  }
 
   await prisma.$transaction([
     prisma.achievement.deleteMany({ where: { gameId } }),
@@ -321,7 +340,11 @@ export async function applyAchievementSync(
     }),
     prisma.game.update({
       where: { id: gameId },
-      data: { steamAchievementsAppId: appId, steamAchievementsSyncedAt: new Date() },
+      data: {
+        steamAchievementsAppId: appId,
+        steamAchievementsSyncedAt: new Date(),
+        ...(playStatus ? { playStatus } : {}),
+      },
     }),
   ]);
 
