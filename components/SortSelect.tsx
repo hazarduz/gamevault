@@ -18,6 +18,7 @@ export default function SortSelect({ current }: { current: SortValue }) {
     } else {
       params.set("sort", e.target.value);
     }
+    params.delete("page"); // a re-sorted collection can easily no longer have a page this far in
     const qs = params.toString();
     router.push(qs ? `/?${qs}` : "/");
   }

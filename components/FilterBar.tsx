@@ -31,6 +31,7 @@ export default function FilterBar({ platforms }: { platforms: string[] }) {
     const p = new URLSearchParams(sp.toString());
     if (value) p.set(key, value);
     else p.delete(key);
+    p.delete("page"); // a changed filter can easily no longer have a page this far in
     const qs = p.toString();
     router.push(qs ? `/?${qs}` : "/");
   }
@@ -39,6 +40,7 @@ export default function FilterBar({ platforms }: { platforms: string[] }) {
     p.delete("status");
     p.delete("media");
     p.delete("platform");
+    p.delete("page");
     const qs = p.toString();
     router.push(qs ? `/?${qs}` : "/");
   }

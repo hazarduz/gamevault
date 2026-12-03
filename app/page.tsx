@@ -14,9 +14,12 @@ import SortSelect from "@/components/SortSelect";
 import ViewSelect from "@/components/ViewSelect";
 import FilterBar from "@/components/FilterBar";
 import PlatformStatsBanner from "@/components/PlatformStatsBanner";
+import Pagination from "@/components/Pagination";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
+
+const PAGE_SIZE = 50;
 
 export default async function DashboardPage({
   searchParams,
@@ -28,6 +31,7 @@ export default async function DashboardPage({
     status?: string;
     media?: string;
     view?: string;
+    page?: string;
   };
 }) {
   const user = await getCurrentUser();
@@ -95,13 +99,23 @@ export default async function DashboardPage({
     return out;
   }
 
+  // 50 at a time — rendering the whole collection (covers, status badges,
+  // trophy counts) at once is the actual cost on a library in the
+  // thousands, not the query itself. Clamped so a stale ?page= from
+  // before a filter change (or just typed in by hand) can't land past
+  // the end.
+  const totalCount = games.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const page = Math.min(Math.max(1, parseInt(searchParams.page ?? "1", 10) || 1), totalPages);
+  const pageGames = games.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   const trophyCounts = await groupCounts(
     "trophy",
-    games.filter((g) => g.psnNpCommunicationId).map((g) => g.id)
+    pageGames.filter((g) => g.psnNpCommunicationId).map((g) => g.id)
   );
   const achievementCounts = await groupCounts(
     "achievement",
-    games.filter((g) => g.steamAchievementsAppId || g.steamAppId).map((g) => g.id)
+    pageGames.filter((g) => g.steamAchievementsAppId || g.steamAppId).map((g) => g.id)
   );
 
   // When the grid is filtered to one PlayStation platform or to PC, show
@@ -133,7 +147,7 @@ export default async function DashboardPage({
             Your collection
           </h1>
           <p className="mt-1 text-sm text-mute">
-            {games.length} {games.length === 1 ? "game" : "games"} · worth an
+            {totalCount} {totalCount === 1 ? "game" : "games"} · worth an
             estimated{" "}
             <span className="text-amber">£{totalValue.toFixed(2)}</span>
           </p>
@@ -168,7 +182,7 @@ export default async function DashboardPage({
       {psnStats && <PlatformStatsBanner kind="psn" psn={psnStats} />}
       {steamStats && <PlatformStatsBanner kind="steam" steam={steamStats} />}
 
-      {games.length === 0 ? (
+      {totalCount === 0 ? (
         <div className="rounded-card border border-dashed border-ink-line py-24 text-center">
           <p className="font-display text-lg text-parchment">
             {filtered ? "Nothing matches those filters." : "Your shelf is empty."}
@@ -185,32 +199,35 @@ export default async function DashboardPage({
           )}
         </div>
       ) : (
-        <CollectionGrid
-          games={games.map((g) => ({
-            id: g.id,
-            title: g.title,
-            platform: g.platform,
-            coverUrl: effectiveCoverUrl(g),
-            valueCibGbp: g.valueCibGbp ? Number(g.valueCibGbp) : null,
-            valueLooseGbp: g.valueLooseGbp ? Number(g.valueLooseGbp) : null,
-            score: g.aggregatedRating,
-            playStatus: g.playStatus,
-            format: g.format,
-            trophies: trophyCounts[g.id] ?? achievementCounts[g.id] ?? null,
-            hltbMainHours: g.hltbMainHours,
-            hltbCompletionistHours: g.hltbCompletionistHours,
-          }))}
-          prefs={{
-            scoreBadgeEnabled: prefs.scoreBadgeEnabled,
-            scoreBands,
-            statusBadgeEnabled: prefs.statusBadgeEnabled,
-            statusColors,
-            dimCompleted: prefs.dimCompleted,
-            dimPlayedPreviously: prefs.dimPlayedPreviously,
-            dimStrength: prefs.dimStrength,
-          }}
-          view={view}
-        />
+        <>
+          <CollectionGrid
+            games={pageGames.map((g) => ({
+              id: g.id,
+              title: g.title,
+              platform: g.platform,
+              coverUrl: effectiveCoverUrl(g),
+              valueCibGbp: g.valueCibGbp ? Number(g.valueCibGbp) : null,
+              valueLooseGbp: g.valueLooseGbp ? Number(g.valueLooseGbp) : null,
+              score: g.aggregatedRating,
+              playStatus: g.playStatus,
+              format: g.format,
+              trophies: trophyCounts[g.id] ?? achievementCounts[g.id] ?? null,
+              hltbMainHours: g.hltbMainHours,
+              hltbCompletionistHours: g.hltbCompletionistHours,
+            }))}
+            prefs={{
+              scoreBadgeEnabled: prefs.scoreBadgeEnabled,
+              scoreBands,
+              statusBadgeEnabled: prefs.statusBadgeEnabled,
+              statusColors,
+              dimCompleted: prefs.dimCompleted,
+              dimPlayedPreviously: prefs.dimPlayedPreviously,
+              dimStrength: prefs.dimStrength,
+            }}
+            view={view}
+          />
+          <Pagination page={page} totalPages={totalPages} keep={{ ...keep, ...(q ? { q } : {}) }} />
+        </>
       )}
     </div>
   );
