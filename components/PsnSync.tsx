@@ -266,7 +266,7 @@ export default function PsnSync({
         collection or not — along with its full trophy list. A title only
         shows up here once you&rsquo;ve actually launched it, so there&rsquo;s nothing
         to filter: everything found has time logged against it. Earning the
-        platinum also marks the game <span className="text-parchment">Platinum Achieved</span>.
+        platinum also marks the game <span className="text-parchment">Platinum/100% Achieved</span>.
       </p>
       <p className="mt-2 text-xs text-mute">
         Token: sign in at playstation.com, then open{" "}

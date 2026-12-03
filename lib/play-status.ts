@@ -16,7 +16,7 @@ export const PLAY_STATUS_OPTIONS: { value: PlayStatus; label: string }[] = [
   { value: "in_progress", label: "In Progress" },
   { value: "played_previously", label: "Played previously" },
   { value: "completed", label: "Completed" },
-  { value: "platinum", label: "Platinum Achieved" },
+  { value: "platinum", label: "Platinum/100% Achieved" },
 ];
 
 export const DEFAULT_STATUS_COLORS: Record<PlayStatus, string> = {
