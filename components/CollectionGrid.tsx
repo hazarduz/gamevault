@@ -59,6 +59,8 @@ export default function CollectionGrid({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const selectionActive = selected.size > 0;
 
@@ -119,6 +121,32 @@ export default function CollectionGrid({
     setSelected(new Set(games.map((g) => g.id)));
   }
 
+  async function syncSelected() {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const res = await fetch("/api/games/bulk-sync-achievements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
+      const parts = [`Synced ${data.synced}`];
+      if (data.skipped) parts.push(`${data.skipped} not linked to anything`);
+      if (data.errors?.length) parts.push(`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}`);
+      if (data.remaining) parts.push(`${data.remaining} left — click again to continue`);
+      setSyncMsg(parts.join(" · "));
+      router.refresh();
+    } catch (e: any) {
+      setSyncMsg(e.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   async function removeSelected() {
     const ids = [...selected];
     if (ids.length === 0) return;
@@ -168,12 +196,21 @@ export default function CollectionGrid({
           <span className="flex-1" />
           <button
             type="button"
+            onClick={syncSelected}
+            disabled={busy || syncing}
+            className="btn-secondary text-xs"
+          >
+            {syncing ? "Syncing…" : "Sync achievements/trophies"}
+          </button>
+          <button
+            type="button"
             onClick={removeSelected}
-            disabled={busy}
+            disabled={busy || syncing}
             className="btn-secondary text-xs text-red-400"
           >
             {busy ? "Removing…" : selected.size === 1 ? "Remove game" : "Remove games"}
           </button>
+          {syncMsg && <p className="w-full text-xs text-mute">{syncMsg}</p>}
         </div>
       )}
 
