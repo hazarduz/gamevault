@@ -3,6 +3,15 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.1.1] - 2026-12-11
+
+- Home page: moved "Sync now" / "Refresh this page" up next to Filters/Sort/View
+- Settings page now uses a wider, two-column layout instead of one narrow
+  centred column, so it isn't mostly empty space on a normal-width monitor
+- Fixed a gap at the end of the collection grid (large and small view): the
+  widest column tier now uses a fixed column count instead of one sized off
+  the exact browser width, so a page of games always ends on a complete row
+
 ## [1.1.0] - 2026-12-11
 
 - New: one-click updates. Settings → Updates checks github.com/hazarduz/gamevault
