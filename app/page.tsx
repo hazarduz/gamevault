@@ -169,6 +169,7 @@ export default async function DashboardPage({
             <Suspense fallback={null}>
               <ViewSelect current={view} />
             </Suspense>
+            <SyncControls pageGameIds={pageGames.map((g) => g.id)} />
           </div>
           <form action="/" className="w-full sm:w-72">
             {Object.entries(keep).map(([k, v]) => (
@@ -182,7 +183,6 @@ export default async function DashboardPage({
               className="field"
             />
           </form>
-          <SyncControls pageGameIds={pageGames.map((g) => g.id)} />
         </div>
       </div>
 
