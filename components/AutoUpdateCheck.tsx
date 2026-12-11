@@ -20,9 +20,13 @@ interface CheckResult {
 // Mounted once in the root layout (every page, not just Settings) so
 // "Check for updates when I open GameVault" (Settings → Updates) actually
 // does something — previously that toggle was saved but nothing ever read
-// it. Admin-only (regular users can't act on an update), and silent
-// unless there's genuinely something new: no toast, no console noise, on
-// any failure.
+// it. Runs on every full page load (same as BreezeMail's own unthrottled
+// on-launch check — a refresh is "opening" it again), not just once per
+// browser tab: client-side navigation within the app doesn't remount this
+// component anyway, so a real re-check only happens on an actual reload.
+// Admin-only (regular users can't act on an update), and silent unless
+// there's genuinely something new: no toast, no console noise, on any
+// failure.
 export default function AutoUpdateCheck() {
   const [result, setResult] = useState<CheckResult | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -31,16 +35,10 @@ export default function AutoUpdateCheck() {
     let cancelled = false;
     (async () => {
       try {
-        // Once per browser tab session, not on every client-side
-        // navigation within the same visit.
-        if (sessionStorage.getItem("gv-update-checked")) return;
-
         const settingsRes = await fetch("/api/settings");
         if (!settingsRes.ok) return;
         const settings = await settingsRes.json();
         if (!settings.isAdmin || !settings.autoCheckUpdates) return;
-
-        sessionStorage.setItem("gv-update-checked", "1");
 
         const res = await fetch("/api/update/check");
         if (!res.ok) return;

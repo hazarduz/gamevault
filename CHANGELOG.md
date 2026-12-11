@@ -3,6 +3,13 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.3] - 2026-12-11
+
+- Fixed auto-update-check really this time: it only ever checked once per
+  browser tab, so refreshing after that first check never showed a newer
+  version even when one existed. Now checks on every page load, matching
+  "Check for updates when I open GameVault" literally.
+
 ## [1.2.2] - 2026-12-11
 
 - Home page: search is now an icon next to Sort/View/Sync now that expands
