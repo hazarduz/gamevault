@@ -3,6 +3,17 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.1] - 2026-12-11
+
+- Fixed "Check for updates when I open GameVault": the toggle saved but
+  nothing ever actually checked on its own — it now runs a quiet
+  background check once per visit and shows a small dismissible notice
+  if a new version is available, from any page.
+- Settings: the two-column cards could end up visibly misaligned when
+  paired cards had very different heights. Switched to a masonry-style
+  layout so each card sits directly under whichever one above it has
+  room, instead of being locked to a shared row height.
+
 ## [1.2.0] - 2026-12-11
 
 - New: with a selection on the home page, "Search SteamGridDB for art"

@@ -340,9 +340,10 @@ export default function SettingsPage() {
 
       {/* Personal settings, grouped by concern; alphabetical within each group. */}
 
-      <div className="grid items-start gap-4 md:grid-cols-2">
-        <GroupHeading className="md:col-span-2">Account</GroupHeading>
+      <div>
+        <GroupHeading>Account</GroupHeading>
 
+        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <h2 className="font-display text-lg font-bold text-parchment">Account</h2>
           <form onSubmit={handleAccountSubmit} className="mt-4 space-y-4">
@@ -439,11 +440,13 @@ export default function SettingsPage() {
             {backupMsg && <p className="text-xs text-amber">{backupMsg}</p>}
           </div>
         </section>
+        </div>
       </div>
 
-      <div className="grid items-start gap-4 md:grid-cols-2">
-        <GroupHeading className="md:col-span-2">Achievements &amp; Trophies</GroupHeading>
+      <div>
+        <GroupHeading>Achievements &amp; Trophies</GroupHeading>
 
+        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <h2 className="font-display text-lg font-bold text-parchment">External profile links</h2>
           <p className="mt-1 text-sm text-mute">
@@ -495,11 +498,13 @@ export default function SettingsPage() {
           hasSteamId={!!prefs.steamId}
           available={instance.steamImportEnabled && instance.hasSteamApiKey}
         />
+        </div>
       </div>
 
-      <div className="grid items-start gap-4 md:grid-cols-2">
-        <GroupHeading className="md:col-span-2">Display</GroupHeading>
+      <div>
+        <GroupHeading>Display</GroupHeading>
 
+        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-parchment">Play status</h2>
@@ -671,15 +676,18 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+        </div>
       </div>
 
-      <div className="grid items-start gap-4 md:grid-cols-2">
-        <GroupHeading className="md:col-span-2">Library Imports</GroupHeading>
+      <div>
+        <GroupHeading>Library Imports</GroupHeading>
 
+        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
         <SteamImport
           initialSteamId={prefs.steamId}
           available={instance.steamImportEnabled && instance.hasSteamApiKey}
         />
+        </div>
       </div>
 
       {instance.isAdmin && (
@@ -693,7 +701,7 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="grid items-start gap-4 md:grid-cols-2">
+          <div className="md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
             <section className="rounded-card border border-ink-line bg-ink-soft p-5">
               <h2 className="font-display text-lg font-bold text-parchment">
                 Full instance backup
@@ -794,9 +802,10 @@ export default function SettingsPage() {
             </section>
           </div>
 
-          <div className="grid items-start gap-4 md:grid-cols-2">
-            <GroupHeading className="md:col-span-2">Integrations</GroupHeading>
+          <div>
+            <GroupHeading>Integrations</GroupHeading>
 
+            <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
             <section className="rounded-card border border-ink-line bg-ink-soft p-5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-lg font-bold text-parchment">Currently free</h2>
@@ -981,6 +990,7 @@ export default function SettingsPage() {
             </section>
 
             <UpdatesPanel />
+            </div>
           </div>
         </>
       )}
