@@ -41,10 +41,17 @@ interface Prefs {
   dimStrength: number;
 }
 
+// Fixed column counts rather than auto-fill sized off the real pixel width —
+// a card still stretches to fill its column (1fr), but the column *count*
+// stays one of a few known values the server can plan around. Each tier
+// below divides PAGE_SIZE (app/page.tsx, currently 48) evenly, so a page
+// always ends on a complete row instead of a gappy trailing one, at
+// whatever width the browser happens to be — auto-fill made that number
+// unpredictable and usually not a divisor of 48.
 const LARGE_GRID_CLASS =
-  "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]";
+  "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-8";
 const SMALL_GRID_CLASS =
-  "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:[grid-template-columns:repeat(auto-fill,minmax(120px,1fr))]";
+  "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-12";
 
 export default function CollectionGrid({
   games,
