@@ -327,7 +327,7 @@ export default function SettingsPage() {
   if (!prefs || !instance) return <p className="text-mute">Loading…</p>;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-10">
+    <div className="mx-auto max-w-5xl space-y-10">
       <div>
         <h1 className="font-display text-2xl font-bold text-parchment">Settings</h1>
         <p className="mt-1 text-sm text-mute">
@@ -340,8 +340,8 @@ export default function SettingsPage() {
 
       {/* Personal settings, grouped by concern; alphabetical within each group. */}
 
-      <div className="space-y-4">
-        <GroupHeading>Account</GroupHeading>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <GroupHeading className="md:col-span-2">Account</GroupHeading>
 
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <h2 className="font-display text-lg font-bold text-parchment">Account</h2>
@@ -441,8 +441,8 @@ export default function SettingsPage() {
         </section>
       </div>
 
-      <div className="space-y-4">
-        <GroupHeading>Achievements &amp; Trophies</GroupHeading>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <GroupHeading className="md:col-span-2">Achievements &amp; Trophies</GroupHeading>
 
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <h2 className="font-display text-lg font-bold text-parchment">External profile links</h2>
@@ -497,8 +497,8 @@ export default function SettingsPage() {
         />
       </div>
 
-      <div className="space-y-4">
-        <GroupHeading>Display</GroupHeading>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <GroupHeading className="md:col-span-2">Display</GroupHeading>
 
         <section className="rounded-card border border-ink-line bg-ink-soft p-5">
           <div className="flex items-center justify-between">
@@ -673,8 +673,8 @@ export default function SettingsPage() {
         </section>
       </div>
 
-      <div className="space-y-4">
-        <GroupHeading>Library Imports</GroupHeading>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <GroupHeading className="md:col-span-2">Library Imports</GroupHeading>
 
         <SteamImport
           initialSteamId={prefs.steamId}
@@ -693,7 +693,7 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <div className="space-y-4">
+          <div className="grid items-start gap-4 md:grid-cols-2">
             <section className="rounded-card border border-ink-line bg-ink-soft p-5">
               <h2 className="font-display text-lg font-bold text-parchment">
                 Full instance backup
@@ -794,8 +794,8 @@ export default function SettingsPage() {
             </section>
           </div>
 
-          <div className="space-y-4">
-            <GroupHeading>Integrations</GroupHeading>
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <GroupHeading className="md:col-span-2">Integrations</GroupHeading>
 
             <section className="rounded-card border border-ink-line bg-ink-soft p-5">
               <div className="flex items-center justify-between">
@@ -993,9 +993,15 @@ function clampScore(n: number): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
-function GroupHeading({ children }: { children: React.ReactNode }) {
+function GroupHeading({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <h2 className="font-display text-xs font-bold uppercase tracking-widest text-mute">
+    <h2 className={`font-display text-xs font-bold uppercase tracking-widest text-mute ${className}`}>
       {children}
     </h2>
   );
