@@ -15,6 +15,7 @@ import ViewSelect from "@/components/ViewSelect";
 import FilterBar from "@/components/FilterBar";
 import PlatformStatsBanner from "@/components/PlatformStatsBanner";
 import Pagination from "@/components/Pagination";
+import SyncControls from "@/components/SyncControls";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -181,6 +182,7 @@ export default async function DashboardPage({
               className="field"
             />
           </form>
+          <SyncControls pageGameIds={pageGames.map((g) => g.id)} />
         </div>
       </div>
 
