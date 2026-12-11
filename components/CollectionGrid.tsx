@@ -57,16 +57,19 @@ export default function CollectionGrid({
   games,
   prefs,
   view,
+  hasSteamGridDb = false,
 }: {
   games: CollectionCard[];
   prefs: Prefs;
   view: ViewMode;
+  hasSteamGridDb?: boolean;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [findingArt, setFindingArt] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const selectionActive = selected.size > 0;
@@ -154,6 +157,34 @@ export default function CollectionGrid({
     }
   }
 
+  async function findArtForSelected() {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    setFindingArt(true);
+    setSyncMsg(null);
+    try {
+      const res = await fetch("/api/games/bulk-steamgriddb", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "SteamGridDB search failed.");
+      const parts = [`Applied art for ${data.applied}`];
+      if (data.notFound) parts.push(`${data.notFound} had no SteamGridDB match`);
+      if (data.errors?.length) {
+        parts.push(`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}`);
+      }
+      if (data.remaining) parts.push(`${data.remaining} left — click again to continue`);
+      setSyncMsg(parts.join(" · "));
+      router.refresh();
+    } catch (e: any) {
+      setSyncMsg(e.message);
+    } finally {
+      setFindingArt(false);
+    }
+  }
+
   async function removeSelected() {
     const ids = [...selected];
     if (ids.length === 0) return;
@@ -204,15 +235,26 @@ export default function CollectionGrid({
           <button
             type="button"
             onClick={syncSelected}
-            disabled={busy || syncing}
+            disabled={busy || syncing || findingArt}
             className="btn-secondary text-xs"
           >
             {syncing ? "Syncing…" : "Sync achievements/trophies"}
           </button>
+          {hasSteamGridDb && (
+            <button
+              type="button"
+              onClick={findArtForSelected}
+              disabled={busy || syncing || findingArt}
+              className="btn-secondary text-xs"
+              title="Applies the top SteamGridDB match for each selected game — for more control, use a game's own page instead"
+            >
+              {findingArt ? "Searching…" : "Search SteamGridDB for art"}
+            </button>
+          )}
           <button
             type="button"
             onClick={removeSelected}
-            disabled={busy || syncing}
+            disabled={busy || syncing || findingArt}
             className="btn-secondary text-xs text-red-400"
           >
             {busy ? "Removing…" : selected.size === 1 ? "Remove game" : "Remove games"}

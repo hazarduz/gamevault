@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.0] - 2026-12-11
+
+- New: with a selection on the home page, "Search SteamGridDB for art"
+  applies the top SteamGridDB match as each selected game's cover in one
+  go — exact art for anything linked to a Steam app, the top title match
+  otherwise. Only shows once an admin has added a SteamGridDB API key in
+  Settings. For picking a specific result by hand, use a game's own page.
+
 ## [1.1.1] - 2026-12-11
 
 - Home page: moved "Sync now" / "Refresh this page" up next to Filters/Sort/View

@@ -9,6 +9,7 @@ import { sortGames, DEFAULT_SORT, isSortValue, type SortValue } from "@/lib/sort
 import { effectiveCoverUrl } from "@/lib/covers";
 import { DEFAULT_VIEW, isViewMode, type ViewMode } from "@/lib/view-mode";
 import { platformStatsKind, getPsnStats, getSteamStats } from "@/lib/platform-stats";
+import { getSettings } from "@/lib/settings";
 import CollectionGrid from "@/components/CollectionGrid";
 import SortSelect from "@/components/SortSelect";
 import ViewSelect from "@/components/ViewSelect";
@@ -56,9 +57,10 @@ export default async function DashboardPage({
   const view: ViewMode = isViewMode(searchParams.view) ? searchParams.view : DEFAULT_VIEW;
   const filtered = !!(q || platform || status || media);
 
-  const prefs = await getUserPrefs(user.id);
+  const [prefs, instanceSettings] = await Promise.all([getUserPrefs(user.id), getSettings()]);
   const scoreBands = parseScoreBands(prefs.scoreBadgeBands);
   const statusColors = parseStatusColors(prefs.statusColors);
+  const hasSteamGridDb = !!(instanceSettings.steamGridDbApiKey || process.env.STEAMGRIDDB_API_KEY);
 
   const [games, platformRows] = await Promise.all([
     prisma.game
@@ -232,6 +234,7 @@ export default async function DashboardPage({
               dimStrength: prefs.dimStrength,
             }}
             view={view}
+            hasSteamGridDb={hasSteamGridDb}
           />
           <Pagination page={page} totalPages={totalPages} keep={{ ...keep, ...(q ? { q } : {}) }} />
         </>

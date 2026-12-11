@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
+import {
+  MAX_UPLOAD_BYTES,
+  storeCoverImageBuffer,
+  fetchAndStoreCoverFromUrl,
+} from "@/lib/cover-storage";
 
 export const dynamic = "force-dynamic";
-
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15MB raw upload, before resizing
-// 3:4 cover aspect throughout the UI (see the aspect-[3/4] card/banner
-// classes) — bound to roughly double the display size, not the original
-// photo/scan resolution, so the DB isn't storing multi-megabyte blobs.
-const MAX_WIDTH = 900;
-const MAX_HEIGHT = 1200;
 
 // GET /api/games/[id]/cover-image — deliberately NOT auth-gated. Game ids
 // are unguessable cuids (same trust level as an IGDB cover URL), and
@@ -31,34 +29,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   });
 }
 
-// Hosts a `{ imageUrl }` JSON POST may fetch from — deliberately not
-// "any URL", to keep this endpoint from being an open SSRF proxy. Only
-// ever populated by this app's own SteamGridDB picker (lib/steamgriddb.ts),
-// never a free-text field in the UI.
-const ALLOWED_IMAGE_HOSTS = [/(^|\.)steamgriddb\.com$/i];
-
-async function storeCoverImage(gameId: string, input: Buffer) {
-  const sharp = (await import("sharp")).default;
-  const resized = await sharp(input)
-    .resize({ width: MAX_WIDTH, height: MAX_HEIGHT, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 85 })
-    .toBuffer();
-
-  await prisma.game.update({
-    where: { id: gameId },
-    data: {
-      coverImageData: resized,
-      coverImageType: "image/webp",
-      customCoverSet: true,
-      coverImageUpdatedAt: new Date(),
-    },
-  });
-}
-
 // POST /api/games/[id]/cover-image — either multipart/form-data (field
 // "file", a manual upload) or application/json ({ imageUrl }, picked from
-// a SteamGridDB search). Either way resizes/re-encodes server-side (sharp
-// is already a dependency for next/image) so the stored blob stays small.
+// a SteamGridDB search — see lib/cover-storage.ts for the host allowlist).
+// Either way resizes/re-encodes server-side (sharp is already a dependency
+// for next/image) so the stored blob stays small.
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
@@ -75,28 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     const imageUrl = typeof body?.imageUrl === "string" ? body.imageUrl : null;
     if (!imageUrl) return NextResponse.json({ error: "imageUrl is required" }, { status: 400 });
 
-    let parsed: URL;
     try {
-      parsed = new URL(imageUrl);
-    } catch {
-      return NextResponse.json({ error: "Not a valid URL." }, { status: 400 });
-    }
-    if (parsed.protocol !== "https:" || !ALLOWED_IMAGE_HOSTS.some((re) => re.test(parsed.hostname))) {
-      return NextResponse.json({ error: "That image host isn't allowed." }, { status: 400 });
-    }
-
-    try {
-      const imgRes = await fetch(parsed.toString(), { cache: "no-store" });
-      if (!imgRes.ok) throw new Error(`Fetching that image returned ${imgRes.status}.`);
-      const contentLength = Number(imgRes.headers.get("content-length") ?? 0);
-      if (contentLength > MAX_UPLOAD_BYTES) {
-        return NextResponse.json({ error: "That image is too large." }, { status: 400 });
-      }
-      const input = Buffer.from(await imgRes.arrayBuffer());
-      if (input.byteLength > MAX_UPLOAD_BYTES) {
-        return NextResponse.json({ error: "That image is too large." }, { status: 400 });
-      }
-      await storeCoverImage(params.id, input);
+      await fetchAndStoreCoverFromUrl(params.id, imageUrl);
       return NextResponse.json({ ok: true, updatedAt: new Date().toISOString() });
     } catch (e: any) {
       return NextResponse.json(
@@ -130,7 +85,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   try {
-    await storeCoverImage(params.id, Buffer.from(await file.arrayBuffer()));
+    await storeCoverImageBuffer(params.id, Buffer.from(await file.arrayBuffer()));
     return NextResponse.json({ ok: true, updatedAt: new Date().toISOString() });
   } catch (e: any) {
     return NextResponse.json(
