@@ -1,16 +1,24 @@
 import type { Metadata } from "next";
-import { Space_Grotesk, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 
-const display = Space_Grotesk({
-  subsets: ["latin"],
-  weight: ["500", "700"],
+// Self-hosted (next/font/local) rather than next/font/google: the Docker
+// build was intermittently failing when the Google Fonts CDN fetch that
+// next/font/google does at build time didn't come back cleanly — these
+// are the exact same files (Space Grotesk 500/700, Inter variable, latin
+// subset), just vendored so the build has no live network dependency.
+const display = localFont({
+  src: [
+    { path: "./fonts/SpaceGrotesk-500.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/SpaceGrotesk-700.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-display",
 });
 
-const body = Inter({
-  subsets: ["latin"],
+const body = localFont({
+  src: "./fonts/Inter-Variable.woff2",
+  weight: "100 900",
   variable: "--font-body",
 });
 

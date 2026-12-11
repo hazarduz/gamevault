@@ -10,6 +10,9 @@ shows every section between the version you're running and the latest.
   go — exact art for anything linked to a Steam app, the top title match
   otherwise. Only shows once an admin has added a SteamGridDB API key in
   Settings. For picking a specific result by hand, use a game's own page.
+- Fixed a Docker build flake: the UI's fonts are now bundled with GameVault
+  instead of fetched from Google Fonts' CDN during the build, which failed
+  intermittently.
 
 ## [1.1.1] - 2026-12-11
 
