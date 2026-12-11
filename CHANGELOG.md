@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.2] - 2026-12-11
+
+- Home page: search is now an icon next to Sort/View/Sync now that expands
+  into an animated text field on click, instead of its own row
+- The "X games · worth an estimated £Y" line only shows when filtered to a
+  specific platform (e.g. Platforms → PS5) — hidden on the unfiltered
+  home page
+
 ## [1.2.1] - 2026-12-11
 
 - Fixed "Check for updates when I open GameVault": the toggle saved but

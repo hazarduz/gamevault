@@ -17,6 +17,7 @@ import FilterBar from "@/components/FilterBar";
 import PlatformStatsBanner from "@/components/PlatformStatsBanner";
 import Pagination from "@/components/Pagination";
 import SyncControls from "@/components/SyncControls";
+import SearchBox from "@/components/SearchBox";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -154,11 +155,13 @@ export default async function DashboardPage({
           <h1 className="font-display text-2xl font-bold text-parchment">
             Your collection
           </h1>
-          <p className="mt-1 text-sm text-mute">
-            {totalCount} {totalCount === 1 ? "game" : "games"} · worth an
-            estimated{" "}
-            <span className="text-amber">£{totalValue.toFixed(2)}</span>
-          </p>
+          {platform && (
+            <p className="mt-1 text-sm text-mute">
+              {totalCount} {totalCount === 1 ? "game" : "games"} · worth an
+              estimated{" "}
+              <span className="text-amber">£{totalValue.toFixed(2)}</span>
+            </p>
+          )}
         </div>
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
           <div className="flex flex-wrap items-center gap-2">
@@ -171,20 +174,9 @@ export default async function DashboardPage({
             <Suspense fallback={null}>
               <ViewSelect current={view} />
             </Suspense>
+            <SearchBox initialQuery={q ?? ""} keep={keep} />
             <SyncControls pageGameIds={pageGames.map((g) => g.id)} />
           </div>
-          <form action="/" className="w-full sm:w-72">
-            {Object.entries(keep).map(([k, v]) => (
-              <input key={k} type="hidden" name={k} value={v} />
-            ))}
-            <input
-              type="text"
-              name="q"
-              defaultValue={q}
-              placeholder="Search your collection…"
-              className="field"
-            />
-          </form>
         </div>
       </div>
 
