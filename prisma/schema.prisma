@@ -231,6 +231,15 @@ model Settings {
   // https://www.steamgriddb.com/profile/preferences/api (free account).
   steamGridDbApiKey String?
 
+  // One-click updates (see lib/updater.ts). updateRepo/updateGithubToken
+  // drive the GitHub Releases check; lastUpdateResult is read back after
+  // an update's helper container has recreated this one — the only
+  // thing that survives the app container itself being replaced.
+  updateRepo         String  @default("hazarduz/gamevault")
+  autoCheckUpdates   Boolean @default(true)
+  updateGithubToken  String?
+  lastUpdateResult   String? @db.Text
+
   priceChartingEnabled Boolean @default(true)
   currencyApiUrl       String?
 

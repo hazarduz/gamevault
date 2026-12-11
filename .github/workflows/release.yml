@@ -1,0 +1,106 @@
+name: Build & Release
+
+# Every push builds the Docker image (amd64 + arm64, so it runs on PCs, NAS
+# boxes and Raspberry Pis); other branches get :edge and :sha-<commit> test
+# images. On main, when the version in package.json has no GitHub Release
+# yet, the image is also tagged :<version> and :latest and a Release is
+# published with that version's notes from CHANGELOG.md. GameVault's
+# in-app updater (Settings → Updates) reads those Releases, so main is the
+# release channel.
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      should_release: ${{ steps.v.outputs.should_release }}
+      image: ${{ steps.v.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
+            should_release=false
+          elif gh api "repos/${{ github.repository }}/releases/tags/v$version" >/dev/null 2>&1; then
+            should_release=false
+          else
+            should_release=true
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "Version $version, new release: $should_release, image: $image"
+      - run: node scripts/release-notes.js "${{ steps.v.outputs.version }}" > release-notes.md && cat release-notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  image:
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: tags
+        run: |
+          img="${{ needs.prepare.outputs.image }}"
+          tags="$img:sha-${GITHUB_SHA::7},$img:edge"
+          if [ "${{ needs.prepare.outputs.should_release }}" = "true" ]; then
+            tags="$tags,$img:${{ needs.prepare.outputs.version }},$img:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    needs: [prepare, image]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+      - name: Attach docker-compose files
+        run: mkdir -p dist && cp docker-compose.yml .env.example dist/
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: GameVault v${{ needs.prepare.outputs.version }}
+          body_path: release-notes.md
+          files: |
+            dist/docker-compose.yml
+            dist/.env.example

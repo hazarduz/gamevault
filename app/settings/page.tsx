@@ -13,6 +13,7 @@ import SteamImport from "@/components/SteamImport";
 import SteamAchievements from "@/components/SteamAchievements";
 import RetroAchievements from "@/components/RetroAchievements";
 import PsnSync from "@/components/PsnSync";
+import UpdatesPanel from "@/components/UpdatesPanel";
 
 interface Prefs {
   scoreBadgeEnabled: boolean;
@@ -978,6 +979,8 @@ export default function SettingsPage() {
                 />
               </div>
             </section>
+
+            <UpdatesPanel />
           </div>
         </>
       )}

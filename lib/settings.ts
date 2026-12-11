@@ -23,6 +23,9 @@ export async function updateSettings(data: {
   steamImportEnabled?: boolean;
   steamApiKey?: string | null;
   steamGridDbApiKey?: string | null;
+  updateRepo?: string;
+  autoCheckUpdates?: boolean;
+  updateGithubToken?: string | null;
   priceChartingEnabled?: boolean;
   currencyApiUrl?: string | null;
   scoreBadgeEnabled?: boolean;

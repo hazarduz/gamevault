@@ -22,6 +22,9 @@ function serialize(
     steamImportEnabled: settings.steamImportEnabled,
     hasSteamApiKey: !!(settings.steamApiKey || process.env.STEAM_API_KEY),
     hasSteamGridDbApiKey: !!(settings.steamGridDbApiKey || process.env.STEAMGRIDDB_API_KEY),
+    updateRepo: settings.updateRepo,
+    autoCheckUpdates: settings.autoCheckUpdates,
+    hasUpdateGithubToken: !!settings.updateGithubToken,
     priceChartingEnabled: settings.priceChartingEnabled,
     currencyApiUrl: settings.currencyApiUrl ?? "",
   };
@@ -63,6 +66,13 @@ export async function PATCH(req: NextRequest) {
   }
   if (typeof body.steamGridDbApiKey === "string" && body.steamGridDbApiKey !== "") {
     data.steamGridDbApiKey = body.steamGridDbApiKey.trim();
+  }
+  if (typeof body.updateRepo === "string" && body.updateRepo.trim()) {
+    data.updateRepo = body.updateRepo.trim();
+  }
+  if (typeof body.autoCheckUpdates === "boolean") data.autoCheckUpdates = body.autoCheckUpdates;
+  if (typeof body.updateGithubToken === "string" && body.updateGithubToken !== "") {
+    data.updateGithubToken = body.updateGithubToken.trim();
   }
   if (typeof body.priceChartingEnabled === "boolean")
     data.priceChartingEnabled = body.priceChartingEnabled;

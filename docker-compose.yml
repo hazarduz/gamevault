@@ -19,7 +19,12 @@ services:
       retries: 10
 
   app:
-    build: .
+    image: ghcr.io/hazarduz/gamevault:latest
+    container_name: gamevault
+    # Building from source instead of the published image above (e.g. for
+    # local changes)? Comment out `image:` and uncomment this — one-click
+    # updates only work against the published image, not a local build.
+    # build: .
     restart: unless-stopped
     depends_on:
       db:
@@ -39,6 +44,12 @@ services:
       CRON_SCHEDULE: ${CRON_SCHEDULE}
     ports:
       - "3000:3000"
+    volumes:
+      # Lets Settings → Updates → "Update Now" install updates for you
+      # (pulls the new image and recreates this container). Remove this
+      # line to update by running `docker compose pull && docker compose
+      # up -d` instead — see README.
+      - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
   gamevault_pgdata:

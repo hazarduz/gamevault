@@ -95,6 +95,12 @@ account has its own completely separate collection.
   Picker and the Release Calendar under one collapsible "Discover".
 - **Users & invites** — the admin creates a username and gets a one-time invite
   link; the new person sets their own password and lands in an empty collection.
+- **One-click updates** — Settings → Updates checks GitHub Releases. With the
+  Docker socket mounted (the default in `docker-compose.yml`), "Update Now"
+  pulls the new image and recreates the container for you, with automatic
+  rollback if the new version won't start — your database and settings are
+  untouched either way. Without the socket mounted it still shows what's new,
+  with the `docker compose pull && docker compose up -d` command to run instead.
 
 ## Stack
 
@@ -123,14 +129,40 @@ account has its own completely separate collection.
 3. Start it:
 
    ```bash
-   docker compose up --build
+   docker compose up -d
    ```
 
-   App on http://localhost:3000. On first boot it creates the tables from the
-   Prisma schema.
+   This pulls the published image (`ghcr.io/hazarduz/gamevault`) rather than
+   building from source — see **Building from source** below if you'd rather
+   build locally, e.g. for your own fork. App on http://localhost:3000. On
+   first boot it creates the tables from the Prisma schema.
 
 4. The first account you create is the **admin**. After that, new people join
    only via invite links generated from Settings.
+
+### Building from source
+
+In `docker-compose.yml`, comment out the `image:` line under `app:` and
+uncomment `build: .`, then `docker compose up --build -d`. One-click updates
+(Settings → Updates) only work against the published image, not a local
+build — update a source build by pulling and rebuilding instead.
+
+### Publishing your own fork's image
+
+GitHub Actions (`.github/workflows/release.yml`) builds and publishes the
+Docker image on every push to `main`, and cuts a GitHub Release (with notes
+from `CHANGELOG.md`) whenever `package.json`'s version doesn't have one yet —
+that's what GameVault's own in-app updater reads. If you fork this repo and
+want the same for your fork:
+
+- The image it publishes to (GitHub's Container Registry, `ghcr.io`) has its
+  own visibility, separate from the repository's. It must be **public** for
+  `docker compose pull` to work without logging in — go to the package's
+  settings (`github.com/users/<you>/packages/container/gamevault/settings`)
+  → **Danger Zone** → **Change visibility** → **Public**. The image contains
+  only GameVault's code; your data stays in your own database and volumes.
+- Point Settings → Updates → "GitHub repo" at your fork (`<you>/gamevault`)
+  so the updater checks your fork's releases instead of the upstream project's.
 
 ## Users, login & settings
 
