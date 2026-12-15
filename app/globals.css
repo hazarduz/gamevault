@@ -2,46 +2,159 @@
 @tailwind components;
 @tailwind utilities;
 
+/* --- Collector's Vault Theme Tokens (Dark Obsidian default + Light Alabaster) --- */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --gv-ink: 12 14 19;            /* #0C0E13 deep obsidian canvas */
+  --gv-ink-soft: 20 23 32;       /* #141720 elevated card surface */
+  --gv-ink-softer: 28 32 44;     /* #1C202C recessed/subtle surface */
+  --gv-ink-line: 42 48 64;       /* #2A3040 crisp hairline */
+  --gv-parchment: 241 238 230;   /* #F1EEE6 primary warm off-white text */
+  --gv-mute: 146 153 171;        /* #9299AB secondary slate text */
+  --gv-amber: 229 169 59;        /* #E5A93B signature collector's gold */
+  --gv-amber-bright: 243 195 96; /* #F3C360 hover gold */
+  --gv-amber-dim: 138 106 46;    /* #8A6A2E muted gold */
+  --gv-teal: 78 168 158;         /* #4EA89E secondary accent */
+  --gv-glow: rgba(229, 169, 59, 0.065);
+  --gv-glow-2: rgba(78, 168, 158, 0.045);
+  --gv-btn-ink: 12 14 19;
+  --gv-sidebar-w: 15rem;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --gv-ink: 245 242 236;         /* #F5F2EC warm alabaster canvas */
+  --gv-ink-soft: 255 255 255;    /* #FFFFFF crisp card surface */
+  --gv-ink-softer: 237 233 224;  /* #EDE9E0 recessed surface */
+  --gv-ink-line: 218 212 199;    /* #DAD4C7 warm parchment hairline */
+  --gv-parchment: 22 25 34;      /* #161922 deep ink primary text */
+  --gv-mute: 98 105 122;         /* #62697A balanced muted slate */
+  --gv-amber: 186 122 18;        /* #BA7A12 accessible burnished amber */
+  --gv-amber-bright: 158 100 10; /* #9E640A hover amber */
+  --gv-amber-dim: 214 167 84;    /* #D6A754 soft gold */
+  --gv-teal: 31 128 119;         /* #1F8077 accessible teal */
+  --gv-glow: rgba(186, 122, 18, 0.06);
+  --gv-glow-2: rgba(31, 128, 119, 0.04);
+  --gv-btn-ink: 255 255 255;
+  --gv-sidebar-w: 15rem;
+}
+
+[data-sidebar-collapsed="true"] {
+  --gv-sidebar-w: 4.5rem;
+}
+
 ::selection {
-  background-color: #E3A63E;
-  color: #0F1116;
+  background-color: rgb(var(--gv-amber));
+  color: rgb(var(--gv-btn-ink));
 }
 
 * {
-  scrollbar-color: #2A2F3D #0F1116;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--gv-ink-line)) transparent;
 }
 
 body {
-  background-image: radial-gradient(
-    circle at 15% 0%,
-    rgba(227, 166, 62, 0.06),
-    transparent 40%
-  );
+  background-color: rgb(var(--gv-ink));
+  color: rgb(var(--gv-parchment));
+  background-image:
+    radial-gradient(ellipse 65% 45% at 12% 0%, var(--gv-glow), transparent 60%),
+    radial-gradient(ellipse 50% 40% at 88% 8%, var(--gv-glow-2), transparent 55%);
   background-attachment: fixed;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.field {
-  @apply w-full rounded-md border border-ink-line bg-ink-soft px-3 py-2 text-sm text-parchment
-    placeholder:text-mute focus:border-amber focus:outline-none focus:ring-1 focus:ring-amber;
+/* --- Fluid Layout & Container-Aware Grids --- */
+
+.gv-main {
+  min-height: 100vh;
+  padding: 4.5rem 1rem 6rem 1rem;
+  transition: margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.label {
-  @apply mb-1 block text-sm text-mute;
+@media (min-width: 640px) {
+  .gv-main {
+    padding: 4.75rem 1.5rem 6rem 1.5rem;
+  }
 }
 
-.btn-primary {
-  @apply rounded-md bg-amber px-4 py-2 text-sm font-medium text-ink transition hover:bg-amber-bright
-    disabled:cursor-not-allowed disabled:opacity-50;
+@media (min-width: 768px) {
+  .gv-main {
+    margin-left: var(--gv-sidebar-w);
+    padding: 1.75rem 1.75rem 5rem 1.75rem;
+  }
 }
 
-.btn-secondary {
-  @apply rounded-md border border-ink-line bg-transparent px-4 py-2 text-sm font-medium text-parchment
-    transition hover:border-mute disabled:cursor-not-allowed disabled:opacity-50;
+@media (min-width: 1280px) {
+  .gv-main {
+    padding: 2rem 2.25rem 5rem 2.25rem;
+  }
+}
+
+.gv-main-auth {
+  margin-left: 0 !important;
+  padding-top: 2rem !important;
+}
+
+/* Fluid auto-fill cover grids: gracefully adapt from 320px split-screen to 4K ultrawide */
+.gv-grid-large {
+  display: grid;
+  gap: clamp(0.75rem, 1.4vw, 1.125rem);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(138px, 16vw, 188px), 1fr));
+}
+
+.gv-grid-small {
+  display: grid;
+  gap: clamp(0.5rem, 0.9vw, 0.75rem);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(104px, 11.5vw, 138px), 1fr));
+}
+
+/* --- Form Controls & Tactile Surfaces --- */
+
+@layer components {
+  .field {
+    @apply w-full rounded-lg border border-ink-line bg-ink-softer/70 px-3 py-2 text-sm text-parchment
+      placeholder:text-mute/75 transition duration-150
+      hover:border-mute/50 focus:border-amber focus:bg-ink-soft focus:outline-none focus:ring-2 focus:ring-amber/25;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-medium tracking-wide text-mute;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber px-4 py-2 text-sm font-semibold
+      shadow-sm transition duration-150 hover:bg-amber-bright active:scale-[0.98]
+      disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+    color: rgb(var(--gv-btn-ink));
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-ink-line bg-ink-soft/80
+      px-3.5 py-2 text-sm font-medium text-parchment transition duration-150
+      hover:border-mute/70 hover:bg-ink-softer active:scale-[0.98]
+      disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium
+      text-mute transition duration-150 hover:bg-ink-softer hover:text-parchment
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .gv-surface {
+    @apply rounded-card border border-ink-line bg-ink-soft/90 shadow-card backdrop-blur-sm;
+  }
+
+  .gv-card-interactive {
+    @apply rounded-card border border-ink-line bg-ink-soft shadow-card transition-all duration-200
+      hover:-translate-y-0.5 hover:border-mute/70 hover:shadow-card-hover;
+  }
 }
 
 /* --- Platinum trophy marker (components/StatusMark.tsx) --- */
 
-/* A bright highlight that sweeps across the trophy chip, then rests. */
 .gv-trophy-glint {
   position: absolute;
   top: -50%;
@@ -69,7 +182,6 @@ body {
   }
 }
 
-/* Two little star glints that twinkle out of sync. */
 .gv-sparkle {
   position: absolute;
   pointer-events: none;
@@ -110,5 +222,8 @@ body {
   .gv-sparkle {
     animation: none;
     opacity: 0;
+  }
+  .gv-card-interactive {
+    transition: none;
   }
 }

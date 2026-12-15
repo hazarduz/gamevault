@@ -1,94 +1,111 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { RefreshCw, ChevronDown, Zap, Layers, RotateCcw } from "lucide-react";
+import { useSync } from "@/components/SyncProvider";
 
-// Two home-page sync actions, decoupled from CollectionGrid's multi-select
-// (that one still has its own "Sync achievements/trophies" for an actual
-// selection) — these act on "everything" or "this page" with no selection
-// needed first.
 export default function SyncControls({ pageGameIds }: { pageGameIds: string[] }) {
-  const router = useRouter();
-  const [syncingAll, setSyncingAll] = useState(false);
-  const [syncingPage, setSyncingPage] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const busy = syncingAll || syncingPage;
+  const { activeJob, starting, startSync } = useSync();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
 
-  async function syncNow() {
-    setSyncingAll(true);
-    setMsg(null);
-    try {
-      const res = await fetch("/api/games/sync-now", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
-      const parts: string[] = [];
-      if (data.steamAdded || data.psnAdded) {
-        parts.push(`+${data.steamAdded} Steam, +${data.psnAdded} PSN`);
-      }
-      parts.push(`refreshed ${data.achievementsSynced}`);
-      if (data.achievementsRemaining) {
-        parts.push(`${data.achievementsRemaining} left — click again to continue`);
-      }
-      const errCount = (data.addErrors?.length ?? 0) + (data.achievementErrors?.length ?? 0);
-      if (errCount) parts.push(`${errCount} error${errCount === 1 ? "" : "s"}`);
-      setMsg(parts.join(" · "));
-      router.refresh();
-    } catch (e: any) {
-      setMsg(e.message);
-    } finally {
-      setSyncingAll(false);
-    }
-  }
+  const busy = starting || !!activeJob;
 
-  async function syncPage() {
-    if (pageGameIds.length === 0) return;
-    setSyncingPage(true);
-    setMsg(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [menuOpen]);
+
+  async function trigger(payload: Parameters<typeof startSync>[0]) {
+    setMenuOpen(false);
+    setError(null);
     try {
-      const res = await fetch("/api/games/bulk-sync-achievements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: pageGameIds }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
-      const parts = [`Synced ${data.synced}`];
-      if (data.skipped) parts.push(`${data.skipped} not linked to anything`);
-      if (data.errors?.length) {
-        parts.push(`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}`);
-      }
-      setMsg(parts.join(" · "));
-      router.refresh();
+      await startSync(payload);
     } catch (e: any) {
-      setMsg(e.message);
-    } finally {
-      setSyncingPage(false);
+      setError(e?.message || "Sync failed.");
     }
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex flex-wrap items-center gap-2">
+    <div ref={ref} className="relative flex flex-col items-end">
+      <div className="inline-flex rounded-lg shadow-sm">
         <button
           type="button"
-          onClick={syncNow}
+          onClick={() => trigger({ kind: "full", pullNewGames: true, force: false })}
           disabled={busy}
-          className="btn-secondary text-xs"
-          title="Pull in newly-played Steam/PSN games, then refresh achievements/trophies across your whole collection"
+          className="btn-secondary h-9 rounded-r-none border-r-0 px-3 text-xs"
+          title="Quick delta sync: pull newly played Steam/PSN games, update playtimes, and refresh changed achievements/trophies"
         >
-          {syncingAll ? "Syncing…" : "Sync now"}
+          <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin text-amber" : ""}`} />
+          <span>{busy ? "Syncing…" : "Sync"}</span>
         </button>
         <button
           type="button"
-          onClick={syncPage}
+          onClick={() => setMenuOpen((v) => !v)}
           disabled={busy}
-          className="btn-secondary text-xs"
-          title="Refresh achievements/trophies for just the games on this page"
+          aria-label="More sync options"
+          className="btn-secondary h-9 rounded-l-none px-2 text-xs"
         >
-          {syncingPage ? "Refreshing…" : "Refresh this page"}
+          <ChevronDown className="h-3.5 w-3.5" />
         </button>
       </div>
-      {msg && <p className="max-w-xs text-right text-xs text-mute">{msg}</p>}
+
+      {menuOpen && (
+        <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-card border border-ink-line bg-ink-soft p-1.5 shadow-card-hover">
+          <button
+            type="button"
+            onClick={() => trigger({ kind: "full", pullNewGames: true, force: false })}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-ink-softer"
+          >
+            <Zap className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber" />
+            <div>
+              <p className="text-xs font-medium text-parchment">Quick delta sync</p>
+              <p className="text-[11px] text-mute">
+                Imports new games &amp; refreshes only changed titles
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              pageGameIds.length > 0 &&
+              trigger({ kind: "games", gameIds: pageGameIds, force: true })
+            }
+            disabled={pageGameIds.length === 0}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-ink-softer disabled:opacity-40"
+          >
+            <Layers className="mt-0.5 h-4 w-4 flex-shrink-0 text-teal" />
+            <div>
+              <p className="text-xs font-medium text-parchment">Refresh this page</p>
+              <p className="text-[11px] text-mute">
+                Force-sync the {pageGameIds.length} games currently visible
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => trigger({ kind: "full", pullNewGames: true, force: true })}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-ink-softer"
+          >
+            <RotateCcw className="mt-0.5 h-4 w-4 flex-shrink-0 text-mute" />
+            <div>
+              <p className="text-xs font-medium text-parchment">Full force resync</p>
+              <p className="text-[11px] text-mute">
+                Re-fetches every linked PSN, Steam &amp; RA game
+              </p>
+            </div>
+          </button>
+        </div>
+      )}
+
+      {error && <p className="mt-1 text-right text-[11px] text-red-400">{error}</p>}
     </div>
   );
 }

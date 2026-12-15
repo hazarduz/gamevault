@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import localFont from "next/font/local";
 import "./globals.css";
 import Sidebar from "@/components/Sidebar";
 import AutoUpdateCheck from "@/components/AutoUpdateCheck";
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { SyncProvider } from "@/components/SyncProvider";
+import AppMain from "@/components/AppMain";
 
-// Self-hosted (next/font/local) rather than next/font/google: the Docker
-// build was intermittently failing when the Google Fonts CDN fetch that
-// next/font/google does at build time didn't come back cleanly — these
-// are the exact same files (Space Grotesk 500/700, Inter variable, latin
-// subset), just vendored so the build has no live network dependency.
 const display = localFont({
   src: [
     { path: "./fonts/SpaceGrotesk-500.woff2", weight: "500", style: "normal" },
@@ -25,22 +24,42 @@ const body = localFont({
 
 export const metadata: Metadata = {
   title: "GameVault",
-  description: "Your physical game collection, catalogued.",
+  description: "Your physical and digital game collection, trophies, and achievements in one vault.",
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// Blocking pre-paint theme & sidebar init script — prevents flash of wrong theme or layout shift.
+const INIT_SCRIPT = `
+(function() {
+  try {
+    var t = localStorage.getItem('gv-theme') || 'dark';
+    var resolved = t === 'system'
+      ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+      : (t === 'light' ? 'light' : 'dark');
+    document.documentElement.setAttribute('data-theme', resolved);
+    var c = localStorage.getItem('gv-sidebar-collapsed');
+    if (c === 'true' || (c === null && window.innerWidth >= 768 && window.innerWidth < 1180)) {
+      document.documentElement.setAttribute('data-sidebar-collapsed', 'true');
+    }
+  } catch (e) {}
+})();
+`;
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
-      <body className="bg-ink font-body text-parchment min-h-screen">
-        <Sidebar />
-        <main className="min-h-screen px-4 pb-24 pt-[68px] sm:px-6 lg:ml-56 lg:px-8 lg:pt-8">
-          {children}
-        </main>
-        <AutoUpdateCheck />
+    <html lang="en" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-ink font-body text-parchment antialiased">
+        <ThemeProvider>
+          <SyncProvider>
+            <Suspense fallback={null}>
+              <Sidebar />
+            </Suspense>
+            <AppMain>{children}</AppMain>
+            <AutoUpdateCheck />
+          </SyncProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

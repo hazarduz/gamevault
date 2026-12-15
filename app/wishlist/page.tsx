@@ -17,30 +17,33 @@ export default async function WishlistPage() {
   });
 
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold text-parchment">Wishlist</h1>
-      <p className="mt-1 text-sm text-mute">
-        {games.length} {games.length === 1 ? "game" : "games"} you want. These stay
-        off the main collection.
-      </p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+          Wishlist
+        </h1>
+        <p className="mt-1 text-sm text-mute">
+          {games.length} {games.length === 1 ? "game" : "games"} on your radar.
+        </p>
+      </div>
 
       {games.length === 0 ? (
-        <div className="mt-8 rounded-card border border-dashed border-ink-line py-24 text-center">
+        <div className="gv-surface py-20 text-center">
           <p className="font-display text-lg text-parchment">Nothing wishlisted yet.</p>
           <p className="mt-2 text-sm text-mute">
-            Add games from{" "}
-            <Link href="/calendar" className="text-amber underline">
-              the Release Calendar
+            Add upcoming titles from{" "}
+            <Link href="/calendar" className="text-amber hover:underline">
+              Release Calendar
             </Link>{" "}
             or{" "}
-            <Link href="/discover" className="text-amber underline">
+            <Link href="/discover" className="text-amber hover:underline">
               Discover
             </Link>
             .
           </p>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]">
+        <div className="gv-grid-large">
           {games.map((g) => (
             <GameCard
               key={g.id}

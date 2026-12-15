@@ -1,17 +1,11 @@
 "use client";
 
-// The home-page collection grid, wrapped so it can own multi-select
-// state across all three view modes. Without a selection it behaves
-// exactly as before — cards/rows are links to the detail page. Tick one
-// (the checkbox appears on hover in the grids, always visible in the
-// list) and a toolbar shows up with "Select all" and "Remove".
-// Shift-click a second one to select the whole range between it and the
-// last one you clicked.
-
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { RefreshCw, Image as ImageIcon, Trash2, CheckSquare, X } from "lucide-react";
 import GameCard from "@/components/GameCard";
 import GameListRow from "@/components/GameListRow";
+import { useSync } from "@/components/SyncProvider";
 import type { ScoreBand } from "@/lib/score-badge";
 import type { PlayStatus } from "@/lib/play-status";
 import type { ViewMode } from "@/lib/view-mode";
@@ -26,7 +20,8 @@ export interface CollectionCard {
   score: number | null;
   playStatus: string;
   format: string;
-  trophies: { earned: number; total: number } | null;
+  playtimeMinutes?: number | null;
+  trophies: { earned: number; total: number; source?: "psn" | "steam" | "ra" } | null;
   hltbMainHours: number | null;
   hltbCompletionistHours: number | null;
 }
@@ -41,18 +36,6 @@ interface Prefs {
   dimStrength: number;
 }
 
-// Fixed column counts rather than auto-fill sized off the real pixel width —
-// a card still stretches to fill its column (1fr), but the column *count*
-// stays one of a few known values the server can plan around. Each tier
-// below divides PAGE_SIZE (app/page.tsx, currently 48) evenly, so a page
-// always ends on a complete row instead of a gappy trailing one, at
-// whatever width the browser happens to be — auto-fill made that number
-// unpredictable and usually not a divisor of 48.
-const LARGE_GRID_CLASS =
-  "grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-8";
-const SMALL_GRID_CLASS =
-  "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-12";
-
 export default function CollectionGrid({
   games,
   prefs,
@@ -65,17 +48,15 @@ export default function CollectionGrid({
   hasSteamGridDb?: boolean;
 }) {
   const router = useRouter();
+  const { startSync, activeJob } = useSync();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [findingArt, setFindingArt] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const selectionActive = selected.size > 0;
 
-  // Drop ids that are no longer on screen — a filter change or a refresh
-  // after deleting — so the count and actions stay honest.
   useEffect(() => {
     setSelected((prev) => {
       if (prev.size === 0) return prev;
@@ -86,7 +67,6 @@ export default function CollectionGrid({
     setAnchor(null);
   }, [games]);
 
-  // Esc clears the selection.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -134,26 +114,12 @@ export default function CollectionGrid({
   async function syncSelected() {
     const ids = [...selected];
     if (ids.length === 0) return;
-    setSyncing(true);
-    setSyncMsg(null);
+    setNotice(null);
     try {
-      const res = await fetch("/api/games/bulk-sync-achievements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
-      const parts = [`Synced ${data.synced}`];
-      if (data.skipped) parts.push(`${data.skipped} not linked to anything`);
-      if (data.errors?.length) parts.push(`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}`);
-      if (data.remaining) parts.push(`${data.remaining} left — click again to continue`);
-      setSyncMsg(parts.join(" · "));
-      router.refresh();
+      await startSync({ kind: "games", gameIds: ids, force: true });
+      clear();
     } catch (e: any) {
-      setSyncMsg(e.message);
-    } finally {
-      setSyncing(false);
+      setNotice(e.message);
     }
   }
 
@@ -161,7 +127,7 @@ export default function CollectionGrid({
     const ids = [...selected];
     if (ids.length === 0) return;
     setFindingArt(true);
-    setSyncMsg(null);
+    setNotice(null);
     try {
       const res = await fetch("/api/games/bulk-steamgriddb", {
         method: "POST",
@@ -171,15 +137,12 @@ export default function CollectionGrid({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "SteamGridDB search failed.");
       const parts = [`Applied art for ${data.applied}`];
-      if (data.notFound) parts.push(`${data.notFound} had no SteamGridDB match`);
-      if (data.errors?.length) {
-        parts.push(`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}`);
-      }
-      if (data.remaining) parts.push(`${data.remaining} left — click again to continue`);
-      setSyncMsg(parts.join(" · "));
+      if (data.notFound) parts.push(`${data.notFound} had no match`);
+      if (data.errors?.length) parts.push(`${data.errors.length} errors`);
+      setNotice(parts.join(" · "));
       router.refresh();
     } catch (e: any) {
-      setSyncMsg(e.message);
+      setNotice(e.message);
     } finally {
       setFindingArt(false);
     }
@@ -219,52 +182,65 @@ export default function CollectionGrid({
   return (
     <>
       {selectionActive && (
-        <div className="sticky top-[60px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-card border border-ink-line bg-ink-soft/95 px-3 py-2 shadow-lg backdrop-blur lg:top-2">
-          <span className="text-sm font-medium text-parchment">
-            {selected.size} selected
+        <div className="sticky top-[62px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-card border border-amber/40 bg-ink-soft/95 px-3.5 py-2.5 shadow-card-hover backdrop-blur-md md:top-3">
+          <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-parchment">
+            <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber px-1.5 text-xs font-bold text-black">
+              {selected.size}
+            </span>
+            selected
           </span>
           {selected.size < games.length && (
-            <button type="button" onClick={selectAll} className="btn-secondary text-xs">
-              Select all ({games.length})
+            <button type="button" onClick={selectAll} className="btn-ghost h-8 px-2.5 text-xs">
+              <CheckSquare className="h-3.5 w-3.5" />
+              All ({games.length})
             </button>
           )}
-          <button type="button" onClick={clear} className="btn-secondary text-xs">
+          <button type="button" onClick={clear} className="btn-ghost h-8 px-2.5 text-xs">
+            <X className="h-3.5 w-3.5" />
             Clear
           </button>
+
           <span className="flex-1" />
+
           <button
             type="button"
             onClick={syncSelected}
-            disabled={busy || syncing || findingArt}
-            className="btn-secondary text-xs"
+            disabled={busy || findingArt || !!activeJob}
+            className="btn-secondary h-8 px-3 text-xs"
           >
-            {syncing ? "Syncing…" : "Sync achievements/trophies"}
+            <RefreshCw className={`h-3.5 w-3.5 ${activeJob ? "animate-spin" : ""}`} />
+            Sync trophies/achievements
           </button>
+
           {hasSteamGridDb && (
             <button
               type="button"
               onClick={findArtForSelected}
-              disabled={busy || syncing || findingArt}
-              className="btn-secondary text-xs"
-              title="Applies the top SteamGridDB match for each selected game — for more control, use a game's own page instead"
+              disabled={busy || findingArt}
+              className="btn-secondary h-8 px-3 text-xs"
+              title="Applies the top SteamGridDB cover match for each selected game"
             >
-              {findingArt ? "Searching…" : "Search SteamGridDB for art"}
+              <ImageIcon className="h-3.5 w-3.5" />
+              {findingArt ? "Searching…" : "Find art"}
             </button>
           )}
+
           <button
             type="button"
             onClick={removeSelected}
-            disabled={busy || syncing || findingArt}
-            className="btn-secondary text-xs text-red-400"
+            disabled={busy || findingArt}
+            className="btn-secondary h-8 px-3 text-xs text-red-400 hover:border-red-400/50"
           >
-            {busy ? "Removing…" : selected.size === 1 ? "Remove game" : "Remove games"}
+            <Trash2 className="h-3.5 w-3.5" />
+            {busy ? "Removing…" : "Remove"}
           </button>
-          {syncMsg && <p className="w-full text-xs text-mute">{syncMsg}</p>}
+
+          {notice && <p className="w-full text-xs text-amber">{notice}</p>}
         </div>
       )}
 
       {view === "list" ? (
-        <div className="divide-y divide-ink-line overflow-hidden rounded-card border border-ink-line bg-ink-soft">
+        <div className="gv-surface divide-y divide-ink-line/70 overflow-hidden">
           {games.map((g, i) => (
             <GameListRow
               key={g.id}
@@ -275,6 +251,7 @@ export default function CollectionGrid({
               valueCibGbp={g.valueCibGbp}
               valueLooseGbp={g.valueLooseGbp}
               format={g.format}
+              playtimeMinutes={g.playtimeMinutes}
               trophies={g.trophies}
               hltbMainHours={g.hltbMainHours}
               hltbCompletionistHours={g.hltbCompletionistHours}
@@ -285,7 +262,7 @@ export default function CollectionGrid({
           ))}
         </div>
       ) : (
-        <div className={view === "small" ? SMALL_GRID_CLASS : LARGE_GRID_CLASS}>
+        <div className={view === "small" ? "gv-grid-small" : "gv-grid-large"}>
           {games.map((g, i) => (
             <GameCard
               key={g.id}
@@ -305,7 +282,9 @@ export default function CollectionGrid({
               dimPlayedPreviously={prefs.dimPlayedPreviously}
               dimStrength={prefs.dimStrength}
               format={g.format}
+              playtimeMinutes={g.playtimeMinutes}
               trophies={g.trophies}
+              compact={view === "small"}
               selectable
               selected={selected.has(g.id)}
               selectionActive={selectionActive}

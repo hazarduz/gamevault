@@ -2,11 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { SlidersHorizontal, X } from "lucide-react";
 import { PLAY_STATUS_OPTIONS } from "@/lib/play-status";
 
-// A single "Filters" button with a small dropdown (status / media /
-// platform) and removable chips for whatever's active. Each control just
-// sets/clears a URL param and lets the server page re-query.
 export default function FilterBar({ platforms }: { platforms: string[] }) {
   const router = useRouter();
   const sp = useSearchParams();
@@ -31,10 +29,11 @@ export default function FilterBar({ platforms }: { platforms: string[] }) {
     const p = new URLSearchParams(sp.toString());
     if (value) p.set(key, value);
     else p.delete(key);
-    p.delete("page"); // a changed filter can easily no longer have a page this far in
+    p.delete("page");
     const qs = p.toString();
     router.push(qs ? `/?${qs}` : "/");
   }
+
   function clearAll() {
     const p = new URLSearchParams(sp.toString());
     p.delete("status");
@@ -47,96 +46,107 @@ export default function FilterBar({ platforms }: { platforms: string[] }) {
 
   const statusLabel = PLAY_STATUS_OPTIONS.find((o) => o.value === status)?.label;
 
-  const chip = (label: string, onClear: () => void) => (
-    <button
-      key={label}
-      type="button"
-      onClick={onClear}
-      className="inline-flex items-center gap-1 rounded-full border border-ink-line bg-ink-soft px-2.5 py-1 text-xs text-parchment transition hover:border-mute"
-    >
-      {label} <span className="text-mute">✕</span>
-    </button>
-  );
-
   return (
-    <div ref={ref} className="relative flex flex-wrap items-center gap-2">
-      {statusLabel && chip(statusLabel, () => set("status", ""))}
-      {media && chip(media, () => set("media", ""))}
-      {platform && chip(platform, () => set("platform", ""))}
-
+    <div ref={ref} className="relative flex flex-wrap items-center gap-1.5">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="btn-secondary flex items-center gap-1.5 text-xs"
+        className={`btn-secondary h-9 px-3 text-xs ${
+          active > 0 ? "border-amber/60 text-parchment" : ""
+        }`}
       >
-        Filters
+        <SlidersHorizontal className="h-3.5 w-3.5" />
+        <span>Filters</span>
         {active > 0 && (
-          <span className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-amber px-1 text-[10px] font-bold text-ink">
+          <span className="flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-amber px-1 text-[10px] font-bold text-black">
             {active}
           </span>
         )}
-        <span className="text-mute">▾</span>
       </button>
 
+      {platform && (
+        <FilterChip label={platform} onClear={() => set("platform", "")} />
+      )}
+      {statusLabel && (
+        <FilterChip label={statusLabel} onClear={() => set("status", "")} />
+      )}
+      {media && <FilterChip label={media} onClear={() => set("media", "")} />}
+
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-2 w-60 max-w-[calc(100vw-2rem)] rounded-card border border-ink-line bg-ink-soft p-3 shadow-lg">
-          <Field label="Status" value={status} onChange={(v) => set("status", v)}>
-            <option value="">Any</option>
-            {PLAY_STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </Field>
-          <Field label="Media" value={media} onChange={(v) => set("media", v)}>
-            <option value="">Any</option>
-            <option value="Physical">Physical</option>
-            <option value="Digital">Digital</option>
-          </Field>
-          <Field label="Platform" value={platform} onChange={(v) => set("platform", v)}>
-            <option value="">Any</option>
-            {platforms.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </Field>
-          {active > 0 && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="text-xs text-amber hover:underline"
-            >
-              Clear all
-            </button>
-          )}
+        <div className="absolute left-0 top-full z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-card border border-ink-line bg-ink-soft p-3.5 shadow-card-hover sm:left-auto sm:right-0">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-display text-xs font-semibold uppercase tracking-wider text-mute">
+              Filter library
+            </span>
+            {active > 0 && (
+              <button
+                type="button"
+                onClick={clearAll}
+                className="text-xs font-medium text-amber hover:underline"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+          <div className="space-y-2.5">
+            <label className="block">
+              <span className="label">Platform</span>
+              <select
+                className="field text-xs"
+                value={platform}
+                onChange={(e) => set("platform", e.target.value)}
+              >
+                <option value="">All platforms</option>
+                {platforms.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">Play status</span>
+              <select
+                className="field text-xs"
+                value={status}
+                onChange={(e) => set("status", e.target.value)}
+              >
+                <option value="">Any status</option>
+                {PLAY_STATUS_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">Format</span>
+              <select
+                className="field text-xs"
+                value={media}
+                onChange={(e) => set("media", e.target.value)}
+              >
+                <option value="">Physical &amp; Digital</option>
+                <option value="Physical">Physical</option>
+                <option value="Digital">Digital</option>
+              </select>
+            </label>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-function Field({
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  children: React.ReactNode;
-}) {
+function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
   return (
-    <label className="mb-2 block">
-      <span className="mb-1 block text-xs text-mute">{label}</span>
-      <select
-        className="field text-sm"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {children}
-      </select>
-    </label>
+    <button
+      type="button"
+      onClick={onClear}
+      className="inline-flex h-7 items-center gap-1 rounded-full border border-amber/35 bg-amber/10 px-2.5 text-xs font-medium text-amber transition hover:bg-amber/20"
+    >
+      <span className="max-w-[9rem] truncate">{label}</span>
+      <X className="h-3 w-3" />
+    </button>
   );
 }

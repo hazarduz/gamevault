@@ -1,15 +1,34 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/session";
 import { formatForPlatform } from "@/lib/platforms";
+import { withApiHandler, requireUser, parseJsonBody, ConflictError } from "@/server/http";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+const createGameSchema = z.object({
+  title: z.string().trim().min(1, "title is required"),
+  platform: z.string().trim().min(1, "platform is required"),
+  region: z.string().nullable().optional(),
+  condition: z.string().nullable().optional(),
+  format: z.enum(["Physical", "Digital"]).optional(),
+  playStatus: z.string().optional(),
+  notes: z.string().nullable().optional(),
+  personalRating: z.number().int().min(1).max(10).nullable().optional(),
+  playlist: z.boolean().optional(),
+  igdbId: z.number().int().positive().nullable().optional(),
+  coverUrl: z.string().nullable().optional(),
+  releaseDate: z.string().nullable().optional(),
+  summary: z.string().nullable().optional(),
+  genres: z.array(z.string()).optional(),
+  developer: z.string().nullable().optional(),
+  publisher: z.string().nullable().optional(),
+  aggregatedRating: z.number().nullable().optional(),
+});
 
-  const q = req.nextUrl.searchParams.get("q");
+export const GET = withApiHandler(async (req) => {
+  const user = await requireUser();
+  const q = req.nextUrl.searchParams.get("q")?.trim();
 
   const games = await prisma.game.findMany({
     where: {
@@ -20,28 +39,14 @@ export async function GET(req: NextRequest) {
     orderBy: { title: "asc" },
   });
 
-  return NextResponse.json(games);
-}
+  // Never serialize raw cover bytes into collection listings.
+  return NextResponse.json(games.map(({ coverImageData: _blob, ...rest }) => rest));
+});
 
-export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+export const POST = withApiHandler(async (req) => {
+  const user = await requireUser();
+  const body = await parseJsonBody(req, createGameSchema);
 
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Request body was not valid JSON" }, { status: 400 });
-  }
-
-  if (!body.title || !body.platform) {
-    return NextResponse.json(
-      { error: "title and platform are required" },
-      { status: 400 }
-    );
-  }
-
-  // PC is digital-only — force it regardless of what the client sent.
   const format = formatForPlatform(body.platform, body.format);
   const igdbId = body.igdbId ?? null;
 
@@ -53,6 +58,8 @@ export async function POST(req: NextRequest) {
     format,
     playStatus: body.playStatus ?? "unplayed",
     notes: body.notes ?? null,
+    personalRating: body.personalRating ?? null,
+    playlist: body.playlist ?? false,
     igdbId,
     coverUrl: body.coverUrl ?? null,
     releaseDate: body.releaseDate ? new Date(body.releaseDate) : null,
@@ -63,36 +70,23 @@ export async function POST(req: NextRequest) {
     aggregatedRating: body.aggregatedRating ?? null,
   };
 
-  try {
-    // A game picked from IGDB search can already have a row for this
-    // user — most often a wishlist entry added earlier from Discover,
-    // the Calendar, or the Game Picker. "Add a game" with that same
-    // title is really "I wishlisted this, now I own it": graduate the
-    // existing row into a full collection entry (with whatever the form
-    // just submitted) instead of hitting the (userId, igdbId) unique
-    // constraint. An already-owned copy is left alone — overwriting it
-    // here could clobber trophies/notes on an unrelated entry.
-    const existing = igdbId
-      ? await prisma.game.findFirst({ where: { userId: user.id, igdbId } })
-      : null;
+  const existing = igdbId
+    ? await prisma.game.findFirst({ where: { userId: user.id, igdbId } })
+    : null;
 
-    if (existing) {
-      if (!existing.wishlist) {
-        return NextResponse.json(
-          { error: "That game is already in your collection." },
-          { status: 409 }
-        );
-      }
-      const game = await prisma.game.update({
-        where: { id: existing.id },
-        data: { ...data, wishlist: false },
-      });
-      return NextResponse.json(game);
+  if (existing) {
+    if (!existing.wishlist) {
+      throw new ConflictError("That game is already in your collection.");
     }
-
-    const game = await prisma.game.create({ data: { ...data, userId: user.id } });
-    return NextResponse.json(game, { status: 201 });
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || String(e) }, { status: 500 });
+    const game = await prisma.game.update({
+      where: { id: existing.id },
+      data: { ...data, wishlist: false },
+    });
+    const { coverImageData: _blob, ...rest } = game;
+    return NextResponse.json(rest);
   }
-}
+
+  const game = await prisma.game.create({ data: { ...data, userId: user.id } });
+  const { coverImageData: _blob, ...rest } = game;
+  return NextResponse.json(rest, { status: 201 });
+});

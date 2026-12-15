@@ -1,31 +1,22 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/session";
-import { syncGamesAchievements } from "@/lib/game-sync";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { withApiHandler, requireUser, parseJsonBody } from "@/server/http";
+import { startSyncJob } from "@/server/services/sync-engine";
 
 export const dynamic = "force-dynamic";
 
-// POST /api/games/bulk-sync-achievements { ids: string[] }
-// Backs the home page's multi-select "Sync achievements/trophies" action
-// and the per-page "Refresh this page's achievements/trophies" button —
-// see lib/game-sync.ts for the actual sync logic shared with "Sync now".
-export async function POST(req: NextRequest) {
-  const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+const schema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(500),
+  force: z.boolean().optional(),
+});
 
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Request body was not valid JSON" }, { status: 400 });
-  }
-  const ids: unknown = body?.ids;
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !id)) {
-    return NextResponse.json(
-      { error: "ids must be a non-empty array of game ids" },
-      { status: 400 }
-    );
-  }
-
-  const result = await syncGamesAchievements(user.id, ids as string[]);
-  return NextResponse.json(result);
-}
+export const POST = withApiHandler(async (req) => {
+  const user = await requireUser();
+  const { ids, force } = await parseJsonBody(req, schema);
+  const job = await startSyncJob(user.id, {
+    kind: "games",
+    gameIds: ids,
+    force: force ?? true,
+  });
+  return NextResponse.json({ job }, { status: 202 });
+});

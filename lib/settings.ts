@@ -1,7 +1,5 @@
 import { prisma } from "@/lib/prisma";
 
-// There's always exactly one Settings row, id "singleton". This creates
-// it on first access if it doesn't exist yet (fresh database).
 export async function getSettings() {
   const existing = await prisma.settings.findUnique({
     where: { id: "singleton" },
@@ -23,6 +21,13 @@ export async function updateSettings(data: {
   steamImportEnabled?: boolean;
   steamApiKey?: string | null;
   steamGridDbApiKey?: string | null;
+  sharedPsnEnabled?: boolean;
+  sharedPsnNpsso?: string | null;
+  sharedPsnAccessToken?: string | null;
+  sharedPsnAccessTokenExpiresAt?: Date | null;
+  sharedPsnRefreshToken?: string | null;
+  sharedPsnRefreshTokenExpiresAt?: Date | null;
+  sharedPsnLastError?: string | null;
   updateRepo?: string;
   autoCheckUpdates?: boolean;
   updateGithubToken?: string | null;
@@ -37,34 +42,26 @@ export async function updateSettings(data: {
   psnOnlineId?: string | null;
   psnNpsso?: string | null;
 }) {
-  await getSettings(); // ensure row exists first
+  await getSettings();
   return prisma.settings.update({
     where: { id: "singleton" },
     data,
   });
 }
 
-// Twitch/IGDB credentials can come from the database (set via the
-// Settings page) or fall back to the .env file — DB takes priority so
-// you can change them without redeploying.
 export async function getTwitchCredentials() {
   const settings = await getSettings();
   return {
     clientId: settings.twitchClientId || process.env.TWITCH_CLIENT_ID || "",
-    clientSecret:
-      settings.twitchClientSecret || process.env.TWITCH_CLIENT_SECRET || "",
+    clientSecret: settings.twitchClientSecret || process.env.TWITCH_CLIENT_SECRET || "",
   };
 }
 
-// Steam Web API key — database first (set on the Settings page), then the
-// STEAM_API_KEY env var, so it can be changed without redeploying.
 export async function getSteamApiKey(): Promise<string> {
   const settings = await getSettings();
   return settings.steamApiKey || process.env.STEAM_API_KEY || "";
 }
 
-// SteamGridDB — same database-first-then-env-var pattern as the Steam Web
-// API key above.
 export async function getSteamGridDbApiKey(): Promise<string> {
   const settings = await getSettings();
   return settings.steamGridDbApiKey || process.env.STEAMGRIDDB_API_KEY || "";

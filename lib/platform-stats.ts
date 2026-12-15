@@ -1,26 +1,12 @@
-// Per-platform summary stats shown above the collection grid when it's
-// filtered to a single platform:
-//
-//  - PlayStation 4 / PlayStation 5 -> account-wide PSN trophy totals
-//    (bronze/silver/gold/platinum + level), from Sony's own trophy-
-//    summary endpoint via lib/psn.ts. Cached on UserPrefs for a few
-//    hours; refetched on visit once stale, or on demand.
-//
-//  - PC -> Steam achievement totals aggregated from the PC games already
-//    in the collection (their achievements come from the Steam Web API
-//    via the per-game sync). No extra API calls here — it just tallies
-//    the Achievement rows already stored.
-
 import { prisma } from "@/lib/prisma";
 import { isDigitalOnlyPlatform } from "@/lib/platforms";
 import { getUserPrefs } from "@/lib/prefs";
-import { getPsnTrophySummary, type PsnTrophySummary } from "@/lib/psn";
+import { getSettings } from "@/lib/settings";
+import { getPsnTrophySummaryForUser, type PsnTrophySummary } from "@/server/services/psn";
 
-export const PSN_STATS_PLATFORMS = ["PlayStation 4", "PlayStation 5"];
+export const PSN_STATS_PLATFORMS = ["PlayStation 4", "PlayStation 5", "PlayStation 3", "PlayStation Vita"];
 
-export function platformStatsKind(
-  platform: string | undefined
-): "psn" | "steam" | null {
+export function platformStatsKind(platform: string | undefined): "psn" | "steam" | null {
   if (!platform) return null;
   if (PSN_STATS_PLATFORMS.includes(platform)) return "psn";
   if (isDigitalOnlyPlatform(platform)) return "steam";
@@ -31,18 +17,18 @@ const PSN_TTL_MS = 6 * 60 * 60 * 1000;
 
 export interface PsnStats extends PsnTrophySummary {
   fetchedAt: string | null;
-  stale: boolean; // true when the cached copy is being shown after a failed refresh
+  stale: boolean;
 }
 
-// Reads the cached PSN summary, refetching from Sony if it's missing or
-// older than the TTL (or when `force`). A failed refresh falls back to
-// the last good copy rather than erroring the whole page.
 export async function getPsnStats(
   userId: string,
   opts: { force?: boolean } = {}
 ): Promise<PsnStats | null> {
-  const prefs = await getUserPrefs(userId);
-  if (!prefs.psnEnabled || !prefs.psnNpsso) return null;
+  const [prefs, settings] = await Promise.all([getUserPrefs(userId), getSettings()]);
+  const hasPsnCreds =
+    prefs.psnEnabled &&
+    (!!prefs.psnNpsso || (settings.sharedPsnEnabled && !!settings.sharedPsnNpsso && !!prefs.psnOnlineId));
+  if (!hasPsnCreds) return null;
 
   const cached = prefs.psnTrophySummary as PsnTrophySummary | null;
   const cachedAt = prefs.psnTrophySummaryAt;
@@ -57,11 +43,7 @@ export async function getPsnStats(
   }
 
   try {
-    const summary = await getPsnTrophySummary({
-      psnEnabled: prefs.psnEnabled,
-      psnOnlineId: prefs.psnOnlineId,
-      psnNpsso: prefs.psnNpsso,
-    });
+    const summary = await getPsnTrophySummaryForUser(userId);
     const now = new Date();
     await prisma.userPrefs.update({
       where: { userId },
@@ -81,22 +63,24 @@ export async function getPsnStats(
 }
 
 export interface SteamStats {
-  unlocked: number; // achievements earned
-  available: number; // achievements defined across the tracked games
-  perfectGames: number; // games with every achievement unlocked
-  gamesTracked: number; // PC games that have achievement data
-  pcGames: number; // PC games in the collection
+  unlocked: number;
+  available: number;
+  perfectGames: number;
+  gamesTracked: number;
+  pcGames: number;
+  totalPlaytimeHours: number;
 }
 
-// Tallies the Achievement rows for the collection's PC games. Nothing is
-// fetched — a game only counts once its achievements have been synced (on
-// its own page, or via "sync all").
 export async function getSteamStats(userId: string): Promise<SteamStats> {
   const games = await prisma.game.findMany({
     where: { userId, wishlist: false },
-    select: { id: true, platform: true },
+    select: { id: true, platform: true, playtimeMinutes: true },
   });
-  const pcIds = games.filter((g) => isDigitalOnlyPlatform(g.platform)).map((g) => g.id);
+  const pcGames = games.filter((g) => isDigitalOnlyPlatform(g.platform));
+  const pcIds = pcGames.map((g) => g.id);
+  const totalPlaytimeHours = Math.round(
+    pcGames.reduce((sum, g) => sum + (g.playtimeMinutes ?? 0), 0) / 60
+  );
 
   const empty: SteamStats = {
     unlocked: 0,
@@ -104,6 +88,7 @@ export async function getSteamStats(userId: string): Promise<SteamStats> {
     perfectGames: 0,
     gamesTracked: 0,
     pcGames: pcIds.length,
+    totalPlaytimeHours,
   };
   if (pcIds.length === 0) return empty;
 
@@ -136,5 +121,6 @@ export async function getSteamStats(userId: string): Promise<SteamStats> {
     perfectGames,
     gamesTracked: perGame.size,
     pcGames: pcIds.length,
+    totalPlaytimeHours,
   };
 }

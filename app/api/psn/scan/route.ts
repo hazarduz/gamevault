@@ -1,56 +1,54 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getCurrentUser } from "@/lib/session";
-import { getUserPrefs } from "@/lib/prefs";
+import { withApiHandler, requireUser } from "@/server/http";
+import {
+  getOwnedPsnTitlesForUser,
+  suggestGameId,
+  mapPsnPlatformLabel,
+} from "@/server/services/psn";
 
 export const dynamic = "force-dynamic";
 
-// POST /api/psn/scan — read-only. Lists every PSN title on the linked
-// account (not just platinum earners — trophy sync is useful for any
-// game) with a suggested collection match, skipping games already linked
-// to a PSN title. Nothing is written; app/api/psn/apply does that once
-// the user confirms which matches to link and sync.
-export async function POST() {
-  try {
-    const user = await getCurrentUser();
-    if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+export const POST = withApiHandler(async () => {
+  const user = await requireUser();
 
-    // Imported here so a load-time failure in psn-api surfaces as a
-    // catchable 502 rather than an HTML 500 for the whole route.
-    const { getOwnedPsnTitles, suggestGameId, mapPsnPlatformLabel } = await import("@/lib/psn");
-    const prefs = await getUserPrefs(user.id);
-
-    const [titles, games] = await Promise.all([
-      getOwnedPsnTitles({
-        psnEnabled: prefs.psnEnabled,
-        psnOnlineId: prefs.psnOnlineId,
-        psnNpsso: prefs.psnNpsso,
-      }),
-      prisma.game.findMany({
-        where: { userId: user.id, psnNpCommunicationId: null },
-        select: { id: true, title: true, platform: true },
-        orderBy: { title: "asc" },
-      }),
-    ]);
-
-    const linkedCount = await prisma.game.count({
+  const [{ titles }, unlinkedGames, linkedRows] = await Promise.all([
+    getOwnedPsnTitlesForUser(user.id, { includePlaytime: true }),
+    prisma.game.findMany({
+      where: { userId: user.id, psnNpCommunicationId: null },
+      select: { id: true, title: true, platform: true },
+      orderBy: { title: "asc" },
+    }),
+    prisma.game.findMany({
       where: { userId: user.id, psnNpCommunicationId: { not: null } },
-    });
+      select: { psnNpCommunicationId: true },
+    }),
+  ]);
 
-    const proposals = titles.map((t) => ({
+  const linkedIds = new Set(linkedRows.map((r) => r.psnNpCommunicationId as string));
+
+  // Filter out PSN titles already linked to a game in this user's collection.
+  const proposals = titles
+    .filter((t) => !linkedIds.has(t.npCommunicationId))
+    .map((t) => ({
       npCommunicationId: t.npCommunicationId,
       npServiceName: t.npServiceName,
       psnName: t.name,
       psnPlatform: t.platform,
       mappedPlatform: mapPsnPlatformLabel(t.platform),
       iconUrl: t.iconUrl,
+      progress: t.progress,
+      playtimeMinutes: t.playtimeMinutes,
+      lastPlayedDateTime: t.lastPlayedDateTime,
       defined: t.defined,
       earned: t.earned,
-      suggestedGameId: suggestGameId(t.name, t.platform, games),
+      suggestedGameId: suggestGameId(t.name, t.platform, unlinkedGames),
     }));
 
-    return NextResponse.json({ proposals, games, linkedCount });
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || String(e) }, { status: 502 });
-  }
-}
+  return NextResponse.json({
+    proposals,
+    games: unlinkedGames,
+    linkedCount: linkedIds.size,
+    totalPsnTitles: titles.length,
+  });
+});

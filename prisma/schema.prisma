@@ -1,7 +1,6 @@
 // GameVault database schema.
-// Add your own fields here any time — run `npm run db:push` afterwards
-// to sync the change straight to Postgres (no migration files needed
-// for a personal single-user project like this).
+// All schema additions are nullable or carry defaults so `prisma db push`
+// upgrades existing production databases cleanly without data loss.
 
 generator client {
   provider = "prisma-client-js"
@@ -13,120 +12,93 @@ datasource db {
 }
 
 model Game {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
   // Owner. Nullable only so `db push` can add the column to an existing
-  // table; ensureTenancy() in lib/tenant.ts claims orphan rows for the
-  // admin on first run, and all code sets/filters it.
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // table; ensureTenancy() claims orphan rows for the admin on first run.
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // --- Core identity ---
-  title       String
-  platform    String              // e.g. "PS5", "SNES", "Xbox Series X"
-  region      String?             // e.g. "PAL", "NTSC-U", "NTSC-J"
+  title    String
+  platform String // e.g. "PlayStation 5", "PC", "SNES"
+  region   String? // e.g. "PAL", "NTSC-U", "NTSC-J"
 
-  // --- Your physical copy ---
-  condition   String?             // e.g. "Complete in box", "Loose cart", "Sealed"
-  format      String              @default("Physical") // Physical / Digital
-  notes       String?
-  personalRating Int?             // 1-10, your own score
-  playStatus  String   @default("unplayed") // "unplayed" | "in_progress" | "completed" | "platinum"
-  wishlist    Boolean  @default(false)      // true = wanted, hidden from the home grid
-  playlist    Boolean  @default(false)      // true = on the "to play" list (shown on /playlist; may also be owned)
-  dateAdded   DateTime @default(now())
-  datePurchased DateTime?
-  purchasePriceGbp Decimal?       @db.Decimal(10, 2)
+  // --- Copy & play tracking ---
+  condition        String? // e.g. "Complete in box", "Loose cart", "Sealed"
+  format           String    @default("Physical") // Physical / Digital
+  notes            String?
+  personalRating   Int? // 1-10
+  playStatus       String    @default("unplayed") // "unplayed" | "in_progress" | "played_previously" | "completed" | "platinum"
+  wishlist         Boolean   @default(false)
+  playlist         Boolean   @default(false)
+  dateAdded        DateTime  @default(now())
+  datePurchased    DateTime?
+  purchasePriceGbp Decimal?  @db.Decimal(10, 2)
 
-  // When this game was last actually played, best-known from whichever
-  // integration tracks it: Steam's own last-played timestamp for a
-  // Steam-owned game, PSN's trophy-progress timestamp for a linked PSN
-  // title, or the most recent RetroAchievements unlock. Null if the game
-  // has none of those (manually added, or synced but never played).
-  // Deliberately NOT touched by a Steam achievements cross-link with no
-  // steamAppId of its own — that's reference data for a game owned on a
-  // different platform, not evidence it was played on Steam.
-  lastPlayedAt DateTime?
+  // Play activity tracked across Steam, PSN, and RetroAchievements
+  lastPlayedAt          DateTime?
+  playtimeMinutes       Int? // Total playtime (Steam playtime_forever or PSN playDuration)
+  playtime2WeeksMinutes Int? // Recent 2-week playtime (Steam)
 
   // --- Current value (scraped or manual) ---
-  valueLooseGbp   Decimal? @db.Decimal(10, 2)
-  valueCibGbp     Decimal? @db.Decimal(10, 2)   // complete in box
-  valueNewGbp     Decimal? @db.Decimal(10, 2)
-  valueUpdatedAt  DateTime?
-  valueSource     String?          // "pricecharting" | "manual"
+  valueLooseGbp  Decimal?  @db.Decimal(10, 2)
+  valueCibGbp    Decimal?  @db.Decimal(10, 2)
+  valueNewGbp    Decimal?  @db.Decimal(10, 2)
+  valueUpdatedAt DateTime?
+  valueSource    String? // "pricecharting" | "manual"
 
   // --- Steam import ---
-  // Set when a game was pulled in from the user's Steam library. Kept so a
-  // re-scan can skip games already imported without relying on fuzzy title
-  // matching. Null for everything added any other way.
-  steamAppId    Int?     // unique per user — see @@unique below
+  steamAppId              Int? // unique per user
+  steamLastSyncedPlaytime Int? // playtimeMinutes at last achievement sync (for delta sync)
 
   // --- PlayStation trophy sync ---
-  // Set once a game is linked to a PSN title (via Settings -> PlayStation
-  // trophies -> "Scan for games", confirming the match). Lets later syncs
-  // go straight to this title instead of re-matching by name. Null until
-  // linked. See lib/psn.ts.
   psnNpCommunicationId String?
-  psnNpServiceName     String?   // "trophy2" (PS5) | "trophy" (PS4/PS3/Vita)
+  psnNpServiceName     String? // "trophy2" (PS5) | "trophy" (PS4/PS3/Vita)
+  psnLastUpdatedAt     DateTime? // Sony's trophyTitle lastUpdatedDateTime (for delta sync)
+  psnTrophyProgress    Int? // 0-100 completion % from Sony
+  psnEarnedSummary     Json? // { bronze, silver, gold, platinum } for delta check
   trophiesSyncedAt     DateTime?
   trophies             Trophy[]
 
   // --- Steam achievement sync ---
-  // The Steam app whose achievement list this game shows. Auto-set to
-  // steamAppId for games pulled in via Steam library import; for anything
-  // else (including PS4/PS5 games — Settings -> Steam achievements lets
-  // you cross-link to that game's Steam release) it's chosen by searching
-  // Steam's app list. Earned status only appears if this Steam account
-  // has actually played that app — for a cross-linked console game that's
-  // simply "no", and the list shows as a reference with nothing ticked.
-  // See lib/steam-achievements.ts.
   steamAchievementsAppId    Int?
   steamAchievementsSyncedAt DateTime?
   achievements              Achievement[]
 
   // --- RetroAchievements sync ---
-  // The RetroAchievements game id this game is linked to (cross-linked by
-  // searching, same idea as Steam achievements above — RA covers classic
-  // consoles: SNES, NES, PS1, GBA, etc. See lib/retroachievements.ts.
   raGameId          Int?
   raSyncedAt        DateTime?
   retroAchievements RetroAchievement[]
 
   // --- IGDB metadata ---
-  igdbId        Int?     // unique per user — see @@unique below
-  coverUrl      String?
-  releaseDate   DateTime?
-  summary       String?  @db.Text
-  genres        String[] @default([])
-  developer     String?
-  publisher     String?
-  aggregatedRating Float?          // IGDB's aggregated critic score (0-100)
+  igdbId           Int? // unique per user
+  coverUrl         String?
+  releaseDate      DateTime?
+  summary          String?   @db.Text
+  genres           String[]  @default([])
+  developer        String?
+  publisher        String?
+  aggregatedRating Float? // 0-100
 
-  // A user-supplied cover image, for when the IGDB/Steam/PSN art is low-res
-  // or just wrong. Stored in the DB (not a mounted volume) so it survives
-  // on the same backup/restore path as everything else, no compose changes
-  // needed. Served by its own route (app/api/games/[id]/cover-image) rather
-  // than inline here — see lib/covers.ts for the read-side precedence over
-  // `coverUrl`. `coverUrl` itself is left untouched by an upload, so
-  // removing the custom art or re-matching to a different IGDB game always
-  // has official art to fall back to.
+  // User-supplied custom cover image stored in DB for backup portability
   customCoverSet      Boolean   @default(false)
   coverImageData      Bytes?
   coverImageType      String?
   coverImageUpdatedAt DateTime?
 
-  // --- Metacritic (manual or scraped separately) ---
+  // --- Metacritic ---
   metacriticScore Int?
   metacriticUrl   String?
 
   // --- How Long to Beat ---
-  hltbMainHours         Float?
-  hltbMainExtraHours    Float?
+  hltbMainHours          Float?
+  hltbMainExtraHours     Float?
   hltbCompletionistHours Float?
-  hltbUpdatedAt         DateTime?
+  hltbUpdatedAt          DateTime?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([userId, igdbId])
   @@unique([userId, steamAppId])
@@ -136,119 +108,118 @@ model Game {
   @@index([wishlist])
   @@index([playlist])
   @@index([userId])
+  @@index([userId, wishlist, lastPlayedAt])
+  @@index([userId, platform])
+  @@index([userId, playStatus])
 }
 
-// Accounts. The first account created (via /api/auth/register on a fresh
-// install) is the admin; the admin invites everyone else, and each user
-// has a fully separate collection.
 model User {
   id              String    @id @default(cuid())
   username        String    @unique
-  passwordHash    String    @default("") // empty until an invited user sets it
+  passwordHash    String    @default("")
   role            String    @default("user") // "admin" | "user"
   createdAt       DateTime  @default(now())
   inviteToken     String?   @unique
   inviteExpiresAt DateTime?
 
-  prefs UserPrefs?
-  games Game[]
+  prefs    UserPrefs?
+  games    Game[]
+  syncJobs SyncJob[]
 }
 
-// Per-user display preferences + PlayStation trophy credentials. One row
-// per user, created on first read.
 model UserPrefs {
   userId String @id
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  scoreBadgeEnabled  Boolean @default(true)
-  scoreBadgeBands    String?
-  statusBadgeEnabled Boolean @default(true)
-  statusColors       String?
-  dimCompleted       Boolean @default(true)
+  // Display & theme
+  theme               String  @default("dark") // "dark" | "light" | "system"
+  scoreBadgeEnabled   Boolean @default(true)
+  scoreBadgeBands     String?
+  statusBadgeEnabled  Boolean @default(true)
+  statusColors        String?
+  dimCompleted        Boolean @default(true)
   dimPlayedPreviously Boolean @default(false)
-  dimStrength        Int     @default(70) // dim overlay opacity, percent
+  dimStrength         Int     @default(70)
 
-  psnEnabled  Boolean @default(false)
-  psnOnlineId String?
-  psnNpsso    String?
+  // PlayStation connectivity + persistent OAuth2 token cache
+  psnEnabled              Boolean   @default(false)
+  psnOnlineId             String?
+  psnNpsso                String?   @db.Text
+  psnAccountId            String?
+  psnAccessToken          String?   @db.Text
+  psnAccessTokenExpiresAt DateTime?
+  psnRefreshToken         String?   @db.Text
+  psnRefreshTokenExpiresAt DateTime?
+  psnAvatarUrl            String?
+  psnLastConnectedAt      DateTime?
+  psnLastError            String?   @db.Text
+  psnTrophySummary        Json?
+  psnTrophySummaryAt      DateTime?
 
-  // Cached account-wide trophy totals from Sony's trophy-summary endpoint
-  // ({ trophyLevel, progress, tier, bronze, silver, gold, platinum, total }).
-  // Refreshed on the PlayStation platform pages once older than a few hours.
-  psnTrophySummary   Json?
-  psnTrophySummaryAt DateTime?
+  // Steam connectivity + cached profile verification
+  steamId              String?
+  steamId64            String?
+  steamPersonaName     String?
+  steamAvatarUrl       String?
+  steamProfileUrl      String?
+  steamLevel           Int?
+  steamVisibility      Int? // 3 = Public
+  steamLastConnectedAt DateTime?
+  steamLastError       String?   @db.Text
 
-  // Steam library import. Just the account identifier — the Web API key is
-  // instance-wide (Settings.steamApiKey), so there's no per-user secret.
-  steamId     String?
-
-  // RetroAchievements sync. Unlike Steam, the Web API key here is
-  // personal per RA account (generated at retroachievements.org/settings),
-  // not instance-wide — so both username and key live here. See
-  // lib/retroachievements.ts.
+  // RetroAchievements
   raEnabled  Boolean @default(false)
   raUsername String?
   raApiKey   String?
 
-  // Plain profile links, shown on the Achievements page — neither service
-  // has a public API GameVault can pull data from (see lib/retroachievements.ts
-  // header comment), so these are just "view my profile" links, not synced.
+  // External profile links
   exophaseUrl    String?
   psnProfilesUrl String?
 
   updatedAt DateTime @updatedAt
 }
 
-// One row only (id is always "singleton"). Instance-wide integration
-// config, admin-only. The score/status/PSN columns below are DEPRECATED —
-// they moved to per-user UserPrefs; ensureTenancy() copies their values
-// to the admin's UserPrefs once. They stay here only because dropping
-// columns needs --accept-data-loss on the container's `prisma db push`.
 model Settings {
-  id                 String  @id @default("singleton")
+  id String @id @default("singleton")
 
   igdbEnabled        Boolean @default(true)
   twitchClientId     String?
   twitchClientSecret String?
 
-  hltbEnabled        Boolean @default(true)
+  hltbEnabled Boolean @default(true)
 
-  // "Currently Free" page. The feed is cached in FreeGamesCache and
-  // refreshed on the first page visit after it's older than this many
-  // hours (plus a manual "Refresh now" button).
-  freeGamesEnabled   Boolean @default(true)
-  freeGamesTtlHours  Int     @default(3)
+  freeGamesEnabled  Boolean @default(true)
+  freeGamesTtlHours Int     @default(3)
 
-  // Steam library import. The key is a single Steam Web API key for the
-  // whole instance (https://steamcommunity.com/dev/apikey); each user
-  // supplies their own SteamID in their personal settings.
   steamImportEnabled Boolean @default(true)
   steamApiKey        String?
 
-  // SteamGridDB — community-sourced cover/grid art, for when IGDB's own
-  // cover is low-res or missing. One personal API key for the whole
-  // instance, same model as the Steam Web API key above. Get one at
-  // https://www.steamgriddb.com/profile/preferences/api (free account).
   steamGridDbApiKey String?
 
-  // One-click updates (see lib/updater.ts). updateRepo/updateGithubToken
-  // drive the GitHub Releases check; lastUpdateResult is read back after
-  // an update's helper container has recreated this one — the only
-  // thing that survives the app container itself being replaced.
-  updateRepo         String  @default("hazarduz/gamevault")
-  autoCheckUpdates   Boolean @default(true)
-  updateGithubToken  String?
-  lastUpdateResult   String? @db.Text
+  // Optional shared instance-wide PSN service token (Exophase / PSNProfiles model):
+  // Admin sets one NPSSO token; users only need to type their public PSN Online ID.
+  sharedPsnEnabled              Boolean   @default(false)
+  sharedPsnNpsso                String?   @db.Text
+  sharedPsnAccessToken          String?   @db.Text
+  sharedPsnAccessTokenExpiresAt DateTime?
+  sharedPsnRefreshToken         String?   @db.Text
+  sharedPsnRefreshTokenExpiresAt DateTime?
+  sharedPsnLastError            String?   @db.Text
+
+  updateRepo        String  @default("hazarduz/gamevault")
+  autoCheckUpdates  Boolean @default(true)
+  updateGithubToken String?
+  lastUpdateResult  String? @db.Text
 
   priceChartingEnabled Boolean @default(true)
   currencyApiUrl       String?
 
-  // --- DEPRECATED: moved to UserPrefs ---
-  psnEnabled  Boolean @default(false)
-  psnOnlineId String?
-  psnNpsso    String?
-  scoreBadgeEnabled Boolean @default(true)
-  scoreBadgeBands   String?
+  // --- DEPRECATED: kept for safe non-destructive `db push` ---
+  psnEnabled         Boolean @default(false)
+  psnOnlineId        String?
+  psnNpsso           String?
+  scoreBadgeEnabled  Boolean @default(true)
+  scoreBadgeBands    String?
   statusBadgeEnabled Boolean @default(true)
   statusColors       String?
   dimCompleted       Boolean @default(true)
@@ -256,25 +227,23 @@ model Settings {
   updatedAt DateTime @updatedAt
 }
 
-// One PSN trophy, belonging to a Game linked via psnNpCommunicationId.
-// Fully replaced (delete + recreate) on every sync in lib/psn.ts — earned
-// status and dates always come fresh from PSN, so there's nothing to
-// diff, and it sidesteps id drift if PSN ever reorders a trophy list.
 model Trophy {
   id     String @id @default(cuid())
   gameId String
   game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
   psnTrophyId Int
-  groupId     String @default("default") // PSN trophy group: "default" (base game) or "001", "002"... (DLC)
-  sortOrder   Int    @default(0)
+  groupId     String  @default("default") // "default" (base game) or "001", "002"... (DLC)
+  groupName   String? // Human-readable group name from getTitleTrophyGroups
+  sortOrder   Int     @default(0)
 
   name        String
   description String? @db.Text
   iconUrl     String?
-  type        String  // "bronze" | "silver" | "gold" | "platinum"
-  hidden      Boolean @default(false) // PSN hides the name/description until earned
-  rarityPct   Float?  // % of players who have earned it ("trophyEarnedRate")
+  type        String // "bronze" | "silver" | "gold" | "platinum"
+  hidden      Boolean @default(false)
+  rarityPct   Float?
+  rarityTier  Int? // 0=Ultra Rare, 1=Very Rare, 2=Rare, 3=Common
 
   earned   Boolean   @default(false)
   earnedAt DateTime?
@@ -283,10 +252,6 @@ model Trophy {
   @@index([gameId])
 }
 
-// Single-row cache (id is always "singleton") for the "Currently Free"
-// feed. `payload` holds { items: FreeGame[], sourceErrors: [...] } as
-// built by lib/free-games.ts. Refreshed when `fetchedAt` is older than
-// Settings.freeGamesTtlHours, or on demand via the Refresh button.
 model FreeGamesCache {
   id        String   @id @default("singleton")
   payload   Json
@@ -294,23 +259,20 @@ model FreeGamesCache {
   updatedAt DateTime @updatedAt
 }
 
-// One Steam achievement, belonging to a Game linked via
-// steamAchievementsAppId. Fully replaced (delete + recreate) on every
-// sync, same reasoning as Trophy — earned status always comes fresh from
-// Steam, nothing worth diffing.
 model Achievement {
   id     String @id @default(cuid())
   gameId String
   game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
-  steamApiName String // Steam's stable internal id for the achievement
-  sortOrder    Int    @default(0)
+  steamApiName String
+  sortOrder    Int     @default(0)
 
   name        String
   description String? @db.Text
-  iconUrl     String? // unlocked icon
-  iconGrayUrl String? // locked icon
-  globalPct   Float?  // % of all Steam players who have it
+  iconUrl     String?
+  iconGrayUrl String?
+  globalPct   Float?
+  hidden      Boolean @default(false)
 
   earned   Boolean   @default(false)
   earnedAt DateTime?
@@ -319,11 +281,6 @@ model Achievement {
   @@index([gameId])
 }
 
-// Cached copy of Steam's full app list (~190k entries: {appid, name}),
-// used to search for a game's Steam release when linking achievements.
-// Steam has no name-search endpoint, so lib/steam-achievements.ts fetches
-// the whole list via ISteamApps/GetAppList and matches locally; refreshed
-// only occasionally (the list barely changes day to day).
 model SteamAppCache {
   id        String   @id @default("singleton")
   payload   Json
@@ -331,16 +288,13 @@ model SteamAppCache {
   updatedAt DateTime @updatedAt
 }
 
-// One RetroAchievements achievement, belonging to a Game linked via
-// raGameId. Same "delete + recreate on every sync" reasoning as Trophy
-// and Achievement above — earned status always comes fresh from RA.
 model RetroAchievement {
   id     String @id @default(cuid())
   gameId String
   game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
 
-  raAchievementId Int // RA's numeric achievement id
-  sortOrder       Int @default(0) // RA's DisplayOrder
+  raAchievementId Int
+  sortOrder       Int @default(0)
 
   name        String
   description String? @db.Text
@@ -349,30 +303,49 @@ model RetroAchievement {
 
   earned   Boolean   @default(false)
   earnedAt DateTime?
-  hardcore Boolean   @default(false) // earned in RA's hardcore mode (no save states/cheats)
+  hardcore Boolean   @default(false)
 
   @@unique([gameId, raAchievementId])
   @@index([gameId])
 }
 
-// RetroAchievements has no cross-console name-search endpoint either
-// (same situation as Steam) — lib/retroachievements.ts fetches and
-// caches each console's full game list on demand, and this holds those
-// (one row per console, keyed by RA's numeric console id as a string).
 model RaGameCache {
-  consoleId String   @id // RA console id, as a string
+  consoleId String   @id
   payload   Json
   fetchedAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
-// RA's console (system) list — {ID, Name} pairs, e.g. {1, "Genesis/Mega
-// Drive"}. Barely ever changes; fetched once and matched against
-// GameVault's own platform names (lib/retroachievements.ts) rather than
-// hardcoding RA's numeric ids, which could drift.
 model RaConsoleCache {
   id        String   @id @default("singleton")
   payload   Json
   fetchedAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Persistent background sync jobs for non-blocking Steam, PSN, and RA syncing
+// with live progress tracking across page navigations.
+model SyncJob {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  kind            String // "full" | "psn" | "steam" | "retroachievements" | "games"
+  status          String    @default("queued") // "queued" | "running" | "completed" | "failed" | "cancelled"
+  phase           String    @default("Queued")
+  total           Int       @default(0)
+  completed       Int       @default(0)
+  succeeded       Int       @default(0)
+  skipped         Int       @default(0)
+  added           Int       @default(0)
+  failed          Int       @default(0)
+  errors          Json      @default("[]")
+  summary         Json?
+  cancelRequested Boolean   @default(false)
+  startedAt       DateTime  @default(now())
+  finishedAt      DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId, startedAt])
+  @@index([status])
 }

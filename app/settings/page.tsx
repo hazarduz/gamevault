@@ -1,7 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  Plug,
+  Gamepad2,
+  Trophy,
+  Palette,
+  User,
+  Shield,
+  Sun,
+  Moon,
+  Monitor,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  LogOut,
+  Download,
+  Upload,
+  Users,
+  Trash2,
+  Copy,
+  Clock,
+  ExternalLink,
+} from "lucide-react";
 import { DEFAULT_SCORE_BANDS, type ScoreBand } from "@/lib/score-badge";
 import {
   DEFAULT_STATUS_COLORS,
@@ -14,8 +36,11 @@ import SteamAchievements from "@/components/SteamAchievements";
 import RetroAchievements from "@/components/RetroAchievements";
 import PsnSync from "@/components/PsnSync";
 import UpdatesPanel from "@/components/UpdatesPanel";
+import { useTheme, type ThemeChoice } from "@/components/ThemeProvider";
+import { useSync } from "@/components/SyncProvider";
 
 interface Prefs {
+  theme: ThemeChoice;
   scoreBadgeEnabled: boolean;
   scoreBadgeBands: ScoreBand[];
   statusBadgeEnabled: boolean;
@@ -26,7 +51,16 @@ interface Prefs {
   psnEnabled: boolean;
   psnOnlineId: string;
   hasPsnNpsso: boolean;
+  psnAvatarUrl: string | null;
+  psnLastConnectedAt: string | null;
+  psnLastError: string | null;
   steamId: string;
+  steamId64: string | null;
+  steamPersonaName: string | null;
+  steamAvatarUrl: string | null;
+  steamLevel: number | null;
+  steamLastConnectedAt: string | null;
+  steamLastError: string | null;
   raEnabled: boolean;
   raUsername: string;
   hasRaApiKey: boolean;
@@ -45,6 +79,9 @@ interface Instance {
   steamImportEnabled: boolean;
   hasSteamApiKey: boolean;
   hasSteamGridDbApiKey: boolean;
+  sharedPsnEnabled: boolean;
+  hasSharedPsnNpsso: boolean;
+  sharedPsnLastError: string | null;
   priceChartingEnabled: boolean;
   currencyApiUrl: string;
 }
@@ -58,8 +95,31 @@ interface UserRow {
   inviteExpired: boolean;
 }
 
-export default function SettingsPage() {
+type SettingsTab =
+  | "connections"
+  | "playstation"
+  | "steam"
+  | "retro"
+  | "display"
+  | "account"
+  | "admin";
+
+function SettingsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { theme, setTheme } = useTheme();
+  const { startSync, activeJob, recentJobs } = useSync();
+
+  const initialTabParam = (searchParams.get("tab") as SettingsTab | null) ?? "connections";
+  const [tab, setTab] = useState<SettingsTab>(initialTabParam);
+
+  const steamConnectedFlag = searchParams.get("steam") === "connected";
+  const steamErrorParam = searchParams.get("steam_error");
+  const openidBanner = steamConnectedFlag
+    ? { ok: true, text: "Steam account linked via Steam OpenID! Click Test Connection to verify Game Details privacy." }
+    : steamErrorParam
+    ? { ok: false, text: steamErrorParam }
+    : null;
 
   const [prefs, setPrefs] = useState<Prefs | null>(null);
   const [instance, setInstance] = useState<Instance | null>(null);
@@ -68,6 +128,7 @@ export default function SettingsPage() {
   const [twitchSecretInput, setTwitchSecretInput] = useState("");
   const [steamKeyInput, setSteamKeyInput] = useState("");
   const [steamGridDbKeyInput, setSteamGridDbKeyInput] = useState("");
+  const [sharedPsnNpssoInput, setSharedPsnNpssoInput] = useState("");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newUsername, setNewUsername] = useState("");
@@ -75,24 +136,26 @@ export default function SettingsPage() {
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
   const [accountSaving, setAccountSaving] = useState(false);
 
-  // Local editable copies, re-synced whenever prefs change.
   const [bands, setBands] = useState<ScoreBand[]>([]);
   const [statusColors, setStatusColors] = useState<Record<PlayStatus, string>>(
     DEFAULT_STATUS_COLORS
   );
   const [dimStrength, setDimStrength] = useState(70);
 
-  // Users (admin only)
   const [users, setUsers] = useState<UserRow[]>([]);
   const [newUserName, setNewUserName] = useState("");
   const [usersMsg, setUsersMsg] = useState<string | null>(null);
 
-  // Backup & restore
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importMode, setImportMode] = useState<"merge" | "replace">("merge");
   const [instImportFile, setInstImportFile] = useState<File | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const param = searchParams.get("tab") as SettingsTab | null;
+    if (param) setTab(param);
+  }, [searchParams]);
 
   useEffect(() => {
     fetch("/api/prefs").then((r) => r.json()).then(setPrefs);
@@ -111,8 +174,17 @@ export default function SettingsPage() {
     if (instance?.isAdmin) loadUsers();
   }, [instance?.isAdmin]);
 
+  function selectTab(next: SettingsTab) {
+    setTab(next);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", next);
+    params.delete("steam");
+    params.delete("steam_error");
+    router.replace(`/settings?${params.toString()}`, { scroll: false });
+  }
+
   async function savePrefs(
-    patch: Partial<Prefs> & { psnNpsso?: string; raApiKey?: string }
+    patch: Partial<Prefs> & { psnNpsso?: string; clearPsnNpsso?: boolean; raApiKey?: string }
   ) {
     setStatusMsg(null);
     const res = await fetch("/api/prefs", {
@@ -120,7 +192,12 @@ export default function SettingsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    setPrefs(await res.json());
+    const data = await res.json();
+    if (data.error) {
+      setStatusMsg(data.error);
+      return;
+    }
+    setPrefs(data);
     setStatusMsg("Saved.");
   }
 
@@ -129,6 +206,8 @@ export default function SettingsPage() {
       twitchClientSecret?: string;
       steamApiKey?: string;
       steamGridDbApiKey?: string;
+      sharedPsnNpsso?: string;
+      clearSharedPsnNpsso?: boolean;
     }
   ) {
     setStatusMsg(null);
@@ -146,6 +225,7 @@ export default function SettingsPage() {
     setTwitchSecretInput("");
     setSteamKeyInput("");
     setSteamGridDbKeyInput("");
+    setSharedPsnNpssoInput("");
     setStatusMsg("Saved.");
   }
 
@@ -191,7 +271,7 @@ export default function SettingsPage() {
     setNewUserName("");
     await loadUsers();
     await copyLink(data.inviteUrl);
-    setUsersMsg(`Invite link for "${username}" copied to the clipboard.`);
+    setUsersMsg(`Invite link for "${username}" copied to clipboard.`);
   }
   async function copyLink(url: string) {
     try {
@@ -205,10 +285,10 @@ export default function SettingsPage() {
     const data = await res.json();
     if (res.ok) {
       await copyLink(data.inviteUrl);
-      setUsersMsg("New invite link copied to the clipboard.");
+      setUsersMsg("New invite link copied to clipboard.");
       await loadUsers();
     } else {
-      setUsersMsg(data.error ?? "Couldn't regenerate the link.");
+      setUsersMsg(data.error ?? "Couldn't regenerate link.");
     }
   }
   async function deleteUser(u: UserRow) {
@@ -219,7 +299,7 @@ export default function SettingsPage() {
       await loadUsers();
     } else {
       const data = await res.json();
-      setUsersMsg(data.error ?? "Couldn't delete that user.");
+      setUsersMsg(data.error ?? "Couldn't delete user.");
     }
   }
 
@@ -281,8 +361,7 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(r.error ?? "Import failed.");
       setBackupMsg(
         `Imported ${r.imported} game${r.imported === 1 ? "" : "s"}` +
-          (r.skipped ? `, skipped ${r.skipped} already present.` : ".") +
-          " Reload to see them."
+          (r.skipped ? `, skipped ${r.skipped} already present.` : ".")
       );
       fetch("/api/prefs").then((x) => x.json()).then(setPrefs);
     } catch (e: any) {
@@ -296,7 +375,7 @@ export default function SettingsPage() {
     if (!instImportFile) return;
     if (
       !confirm(
-        "This wipes EVERY account, all their games, and the instance settings, then restores from the file. Everyone is logged out. Continue?"
+        "This wipes EVERY account, all their games, and instance settings, then restores from the file. Continue?"
       )
     )
       return;
@@ -324,676 +403,1060 @@ export default function SettingsPage() {
     }
   }
 
-  if (!prefs || !instance) return <p className="text-mute">Loading…</p>;
+  if (!prefs || !instance) {
+    return (
+      <div className="space-y-4">
+        <div className="h-8 w-44 animate-pulse rounded-lg bg-ink-softer" />
+        <div className="h-64 animate-pulse rounded-card bg-ink-soft" />
+      </div>
+    );
+  }
+
+  const sharedPsnAvailable = instance.sharedPsnEnabled && instance.hasSharedPsnNpsso;
+  const psnReady =
+    prefs.psnEnabled &&
+    (prefs.hasPsnNpsso || (sharedPsnAvailable && !!prefs.psnOnlineId));
+  const steamReady =
+    instance.steamImportEnabled && instance.hasSteamApiKey && !!prefs.steamId;
+  const raReady = prefs.raEnabled && !!prefs.raUsername && prefs.hasRaApiKey;
+
+  const tabs: { id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: "connections", label: "Overview", icon: Plug },
+    { id: "playstation", label: "PlayStation", icon: Gamepad2 },
+    { id: "steam", label: "Steam", icon: Gamepad2 },
+    { id: "retro", label: "Retro & Links", icon: Trophy },
+    { id: "display", label: "Display & Theme", icon: Palette },
+    { id: "account", label: "Account & Backup", icon: User },
+    ...(instance.isAdmin ? [{ id: "admin" as const, label: "Site Admin", icon: Shield }] : []),
+  ];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-10">
-      <div>
-        <h1 className="font-display text-2xl font-bold text-parchment">Settings</h1>
-        <p className="mt-1 text-sm text-mute">
-          Your display preferences and account.
-          {instance.isAdmin && " Integration credentials are shared across the site."}
-        </p>
-      </div>
-
-      {statusMsg && <p className="text-sm text-amber">{statusMsg}</p>}
-
-      {/* Personal settings, grouped by concern; alphabetical within each group. */}
-
-      <div>
-        <GroupHeading>Account</GroupHeading>
-
-        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-        <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-          <h2 className="font-display text-lg font-bold text-parchment">Account</h2>
-          <form onSubmit={handleAccountSubmit} className="mt-4 space-y-4">
-            <div>
-              <label className="label">Current password</label>
-              <input
-                type="password"
-                required
-                className="field"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="label">New username (optional)</label>
-                <input
-                  className="field"
-                  value={newUsername}
-                  onChange={(e) => setNewUsername(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label">New password (optional)</label>
-                <input
-                  type="password"
-                  className="field"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </div>
-            </div>
-            {accountMsg && <p className="text-sm text-amber">{accountMsg}</p>}
-            <button type="submit" disabled={accountSaving} className="btn-primary">
-              {accountSaving ? "Saving…" : "Update account"}
-            </button>
-          </form>
-          <button onClick={handleLogout} className="btn-secondary mt-4 w-full">
-            Log out
-          </button>
-        </section>
-
-        <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-          <h2 className="font-display text-lg font-bold text-parchment">Backup &amp; restore</h2>
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+            Settings
+          </h1>
           <p className="mt-1 text-sm text-mute">
-            Download every game in your account plus your display preferences
-            (including your PSN token) as a JSON file, or restore from one.
+            Manage connected services, background syncing, appearance, and account preferences.
           </p>
-
-          <div className="mt-4">
-            <a href="/api/backup" download className="btn-secondary inline-block text-xs">
-              Download my backup
-            </a>
-          </div>
-
-          <div className="mt-5 space-y-2">
-            <label className="label">Restore from a file</label>
-            <input
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-              className="block w-full text-xs text-mute file:mr-3 file:rounded file:border file:border-ink-line file:bg-ink file:px-2 file:py-1 file:text-parchment"
-            />
-            <div className="flex flex-wrap gap-4 pt-1 text-xs text-parchment">
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  name="importmode"
-                  checked={importMode === "merge"}
-                  onChange={() => setImportMode("merge")}
-                  className="accent-amber"
-                />
-                Merge — add games that aren&rsquo;t already here
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="radio"
-                  name="importmode"
-                  checked={importMode === "replace"}
-                  onChange={() => setImportMode("replace")}
-                  className="accent-amber"
-                />
-                Replace — wipe my games first
-              </label>
-            </div>
-            <button
-              type="button"
-              onClick={runImport}
-              disabled={!importFile || backupBusy}
-              className="btn-primary text-xs"
-            >
-              {backupBusy ? "Working…" : "Import"}
-            </button>
-            {backupMsg && <p className="text-xs text-amber">{backupMsg}</p>}
-          </div>
-        </section>
         </div>
+        {statusMsg && (
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/35 bg-amber/10 px-3 py-1 text-xs font-medium text-amber">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {statusMsg}
+          </span>
+        )}
       </div>
 
-      <div>
-        <GroupHeading>Achievements &amp; Trophies</GroupHeading>
-
-        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-        <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-          <h2 className="font-display text-lg font-bold text-parchment">External profile links</h2>
-          <p className="mt-1 text-sm text-mute">
-            Neither Exophase nor PSNProfiles has a public API GameVault can pull
-            data from, so these are just links to your existing profile — shown
-            on the Achievements page.
-          </p>
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <div>
-              <label className="label">Exophase profile URL</label>
-              <input
-                className="field"
-                placeholder="https://www.exophase.com/user/..."
-                defaultValue={prefs.exophaseUrl}
-                onBlur={(e) => savePrefs({ exophaseUrl: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="label">PSNProfiles profile URL</label>
-              <input
-                className="field"
-                placeholder="https://psnprofiles.com/..."
-                defaultValue={prefs.psnProfilesUrl}
-                onBlur={(e) => savePrefs({ psnProfilesUrl: e.target.value })}
-              />
-            </div>
-          </div>
-        </section>
-
-        <PsnSync
-          enabled={prefs.psnEnabled}
-          onlineId={prefs.psnOnlineId}
-          hasNpsso={prefs.hasPsnNpsso}
-          onToggle={(v) => savePrefs({ psnEnabled: v })}
-          onSaveOnlineId={(v) => savePrefs({ psnOnlineId: v })}
-          onSaveNpsso={(v) => savePrefs({ psnNpsso: v })}
-        />
-
-        <RetroAchievements
-          enabled={prefs.raEnabled}
-          username={prefs.raUsername}
-          hasApiKey={prefs.hasRaApiKey}
-          onToggle={(v) => savePrefs({ raEnabled: v })}
-          onSaveUsername={(v) => savePrefs({ raUsername: v })}
-          onSaveApiKey={(v) => savePrefs({ raApiKey: v })}
-        />
-
-        <SteamAchievements
-          hasSteamId={!!prefs.steamId}
-          available={instance.steamImportEnabled && instance.hasSteamApiKey}
-        />
-        </div>
-      </div>
-
-      <div>
-        <GroupHeading>Display</GroupHeading>
-
-        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-        <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-parchment">Play status</h2>
-            <Toggle
-              checked={prefs.statusBadgeEnabled}
-              onChange={(v) => savePrefs({ statusBadgeEnabled: v })}
-            />
-          </div>
-          <p className="mt-1 text-sm text-mute">
-            The dot on the bottom-left of each cover shows your progress. Set each
-            dot&rsquo;s colour below.
-          </p>
-
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <span className="text-sm text-parchment">Dim completed &amp; platinum covers</span>
-            <Toggle
-              checked={prefs.dimCompleted}
-              onChange={(v) => savePrefs({ dimCompleted: v })}
-            />
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <span className="text-sm text-parchment">Dim &ldquo;Played previously&rdquo; covers</span>
-            <Toggle
-              checked={prefs.dimPlayedPreviously}
-              onChange={(v) => savePrefs({ dimPlayedPreviously: v })}
-            />
-          </div>
-
-          <div
-            className={`mt-3 ${
-              prefs.dimCompleted || prefs.dimPlayedPreviously ? "" : "opacity-40"
-            }`}
-          >
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-mute">Dim strength</span>
-              <span className="tabular-nums text-parchment">{dimStrength}%</span>
-            </div>
-            <input
-              type="range"
-              min={20}
-              max={95}
-              step={5}
-              value={dimStrength}
-              disabled={!prefs.dimCompleted && !prefs.dimPlayedPreviously}
-              onChange={(e) => setDimStrength(Number(e.target.value))}
-              onPointerUp={(e) => savePrefs({ dimStrength: Number(e.currentTarget.value) })}
-              onKeyUp={(e) => savePrefs({ dimStrength: Number(e.currentTarget.value) })}
-              className="mt-1 w-full accent-amber"
-            />
-          </div>
-
-          <div className="mt-4 space-y-2">
-            {PLAY_STATUS_OPTIONS.map((opt) => (
-              <div key={opt.value} className="flex items-center gap-3">
-                <span className="flex h-6 w-6 items-center justify-center">
-                  <StatusMark status={opt.value} colors={statusColors} idSuffix={`set-${opt.value}`} />
-                </span>
-                <span className="flex-1 text-sm text-parchment">{opt.label}</span>
-                <input
-                  type="color"
-                  className="h-9 w-12 cursor-pointer rounded border border-ink-line bg-ink-soft"
-                  value={statusColors[opt.value]}
-                  onChange={(e) => updateStatusColor(opt.value, e.target.value)}
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => savePrefs({ statusColors })}
-              className="btn-primary text-xs"
-            >
-              Save status colours
-            </button>
-            <button type="button" onClick={resetStatusColors} className="btn-secondary text-xs">
-              Reset to defaults
-            </button>
-          </div>
-        </section>
-
-        <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-parchment">Score badges</h2>
-            <Toggle
-              checked={prefs.scoreBadgeEnabled}
-              onChange={(v) => savePrefs({ scoreBadgeEnabled: v })}
-            />
-          </div>
-          <p className="mt-1 text-sm text-mute">
-            The circle on each cover shows that game&rsquo;s IGDB score. Pick the
-            circle and text colour for each range.
-          </p>
-
-          <div className="mt-4 space-y-2">
-            <div className="grid grid-cols-[2.25rem_1fr_1fr_auto_auto_1.5rem] items-center gap-2 text-xs text-mute">
-              <span />
-              <span>Min</span>
-              <span>Max</span>
-              <span>Circle</span>
-              <span>Text</span>
-              <span />
-            </div>
-            {bands.map((band, i) => (
-              <div
-                key={i}
-                className="grid grid-cols-[2.25rem_1fr_1fr_auto_auto_1.5rem] items-center gap-2"
+      {/* Responsive Workspace Shell: horizontal pill bar on narrow screens, sticky side-nav on lg+ */}
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <nav
+          aria-label="Settings sections"
+          className="flex gap-1.5 overflow-x-auto pb-1 lg:sticky lg:top-6 lg:w-56 lg:flex-shrink-0 lg:flex-col lg:overflow-visible lg:pb-0"
+        >
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => selectTab(t.id)}
+                className={`flex flex-shrink-0 items-center gap-2.5 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+                  active
+                    ? "bg-amber/15 text-amber"
+                    : "text-mute hover:bg-ink-soft hover:text-parchment"
+                }`}
               >
-                <span
-                  className="flex h-9 w-9 items-center justify-center rounded-full font-display text-xs font-bold ring-1 ring-black/20"
-                  style={{ backgroundColor: band.bg, color: band.fg }}
-                >
-                  {band.max}
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  className="field"
-                  value={band.min}
-                  onChange={(e) => updateBand(i, { min: clampScore(parseInt(e.target.value, 10)) })}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  className="field"
-                  value={band.max}
-                  onChange={(e) => updateBand(i, { max: clampScore(parseInt(e.target.value, 10)) })}
-                />
-                <input
-                  type="color"
-                  className="h-9 w-12 cursor-pointer rounded border border-ink-line bg-ink-soft"
-                  value={band.bg}
-                  onChange={(e) => updateBand(i, { bg: e.target.value })}
-                />
-                <input
-                  type="color"
-                  className="h-9 w-12 cursor-pointer rounded border border-ink-line bg-ink-soft"
-                  value={band.fg}
-                  onChange={(e) => updateBand(i, { fg: e.target.value })}
-                />
-                <button
-                  type="button"
-                  onClick={() => removeBand(i)}
-                  className="text-mute transition hover:text-red-400"
-                  aria-label="Remove band"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
+                <Icon className="h-4 w-4 flex-shrink-0" />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={addBand} className="btn-secondary text-xs">
-              + Add band
-            </button>
-            <button
-              type="button"
-              onClick={() => savePrefs({ scoreBadgeBands: bands })}
-              className="btn-primary text-xs"
-            >
-              Save badge colours
-            </button>
-            <button type="button" onClick={resetBands} className="btn-secondary text-xs">
-              Reset to defaults
-            </button>
-          </div>
-        </section>
-        </div>
-      </div>
-
-      <div>
-        <GroupHeading>Library Imports</GroupHeading>
-
-        <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-        <SteamImport
-          initialSteamId={prefs.steamId}
-          available={instance.steamImportEnabled && instance.hasSteamApiKey}
-        />
-        </div>
-      </div>
-
-      {instance.isAdmin && (
-        <>
-          <div className="pt-2">
-            <h2 className="font-display text-lg font-bold text-amber">
-              Site administration
-            </h2>
-            <p className="mt-1 text-sm text-mute">
-              These apply to everyone on this GameVault.
-            </p>
-          </div>
-
-          <div className="md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <h2 className="font-display text-lg font-bold text-parchment">
-                Full instance backup
-              </h2>
-              <p className="mt-1 text-sm text-mute">
-                Everything: every account (with password hashes and PSN tokens),
-                all their games, and the integration settings. For disaster
-                recovery — restoring wipes the instance and logs everyone out.
-              </p>
-
-              <div className="mt-4">
-                <a
-                  href="/api/admin/backup"
-                  download
-                  className="btn-secondary inline-block text-xs"
-                >
-                  Download instance backup
-                </a>
-              </div>
-
-              <div className="mt-5 space-y-2">
-                <label className="label">Restore the whole instance</label>
-                <input
-                  type="file"
-                  accept="application/json,.json"
-                  onChange={(e) => setInstImportFile(e.target.files?.[0] ?? null)}
-                  className="block w-full text-xs text-mute file:mr-3 file:rounded file:border file:border-ink-line file:bg-ink file:px-2 file:py-1 file:text-parchment"
-                />
-                <button
-                  type="button"
-                  onClick={runInstanceRestore}
-                  disabled={!instImportFile || backupBusy}
-                  className="btn-primary text-xs text-red-400"
-                >
-                  {backupBusy ? "Working…" : "Wipe & restore instance"}
-                </button>
-              </div>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <h2 className="font-display text-lg font-bold text-parchment">Users</h2>
-              <p className="mt-1 text-sm text-mute">
-                Create an account, then send the person their invite link to set a
-                password. Each user has a completely separate collection.
-              </p>
-
-              <div className="mt-4 flex flex-wrap gap-2">
-                <input
-                  className="field flex-1"
-                  placeholder="New username"
-                  value={newUserName}
-                  onChange={(e) => setNewUserName(e.target.value)}
-                />
-                <button type="button" onClick={inviteUser} className="btn-primary text-xs">
-                  Create &amp; copy invite link
-                </button>
-              </div>
-              {usersMsg && <p className="mt-2 text-xs text-amber">{usersMsg}</p>}
-
-              <div className="mt-4 space-y-2">
-                {users.map((u) => (
-                  <div
-                    key={u.id}
-                    className="flex flex-wrap items-center gap-2 border-t border-ink-line pt-2 text-sm"
-                  >
-                    <span className="flex-1 text-parchment">
-                      {u.username}
-                      {u.role === "admin" && (
-                        <span className="ml-2 text-xs text-amber">admin</span>
-                      )}
-                      {u.pending && (
-                        <span className="ml-2 text-xs text-mute">
-                          {u.inviteExpired ? "invite expired" : "invite pending"}
-                        </span>
-                      )}
-                    </span>
-                    {u.pending && (
-                      <button
-                        type="button"
-                        onClick={() => regenInvite(u.id)}
-                        className="btn-secondary text-xs"
-                      >
-                        {u.inviteExpired ? "New link" : "Copy link"}
-                      </button>
-                    )}
-                    {u.role !== "admin" && (
-                      <button
-                        type="button"
-                        onClick={() => deleteUser(u)}
-                        className="btn-secondary text-xs text-red-400"
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <div>
-            <GroupHeading>Integrations</GroupHeading>
-
-            <div className="mt-4 md:columns-2 md:gap-4 [&>*]:mb-4 [&>*]:break-inside-avoid">
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-parchment">Currently free</h2>
-                <Toggle
-                  checked={instance.freeGamesEnabled}
-                  onChange={(v) => saveInstance({ freeGamesEnabled: v })}
-                />
-              </div>
-              <p className="mt-1 text-sm text-mute">
-                The &ldquo;Currently Free&rdquo; page — free-to-keep games from the
-                Epic Games Store and cross-platform giveaway round-ups (GamerPower).
-                Keyless; no credentials needed.
-              </p>
-              <div className="mt-4 max-w-[12rem]">
-                <label className="label">Refresh interval (hours)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={168}
-                  className="field"
-                  defaultValue={instance.freeGamesTtlHours}
-                  onBlur={(e) => {
-                    const n = Math.min(168, Math.max(1, Math.round(Number(e.target.value))));
-                    if (Number.isFinite(n)) saveInstance({ freeGamesTtlHours: n });
-                  }}
-                />
-              </div>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-parchment">HowLongToBeat</h2>
-                <Toggle
-                  checked={instance.hltbEnabled}
-                  onChange={(v) => saveInstance({ hltbEnabled: v })}
-                />
-              </div>
-              <p className="mt-1 text-sm text-mute">
-                Completion time estimates. Unofficial endpoint, no credentials needed.
-              </p>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-parchment">IGDB metadata</h2>
-                <Toggle
-                  checked={instance.igdbEnabled}
-                  onChange={(v) => saveInstance({ igdbEnabled: v })}
-                />
-              </div>
-              <p className="mt-1 text-sm text-mute">
-                Cover art, release dates, summaries, genres, Discover, the calendar.
-                Requires free Twitch developer credentials.
-              </p>
-              <div className="mt-4 grid grid-cols-2 gap-4">
-                <div>
-                  <label className="label">Twitch Client ID</label>
-                  <input
-                    className="field"
-                    defaultValue={instance.twitchClientId}
-                    onBlur={(e) => saveInstance({ twitchClientId: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="label">
-                    Twitch Client Secret{" "}
-                    {instance.hasTwitchClientSecret && (
-                      <span className="text-xs text-mute">(currently set)</span>
-                    )}
-                  </label>
-                  <input
-                    type="password"
-                    className="field"
-                    placeholder={instance.hasTwitchClientSecret ? "••••••••" : ""}
-                    value={twitchSecretInput}
-                    onChange={(e) => setTwitchSecretInput(e.target.value)}
-                    onBlur={() =>
-                      twitchSecretInput && saveInstance({ twitchClientSecret: twitchSecretInput })
-                    }
-                  />
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-parchment">PriceCharting</h2>
-                <Toggle
-                  checked={instance.priceChartingEnabled}
-                  onChange={(v) => saveInstance({ priceChartingEnabled: v })}
-                />
-              </div>
-              <p className="mt-1 text-sm text-mute">
-                Current resale values, converted from USD to GBP.
-              </p>
-              <div className="mt-4">
-                <label className="label">Currency conversion API URL</label>
-                <input
-                  className="field"
-                  defaultValue={instance.currencyApiUrl}
-                  placeholder="https://open.er-api.com/v6/latest/USD"
-                  onBlur={(e) => saveInstance({ currencyApiUrl: e.target.value })}
-                />
-              </div>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold text-parchment">Steam import</h2>
-                <Toggle
-                  checked={instance.steamImportEnabled}
-                  onChange={(v) => saveInstance({ steamImportEnabled: v })}
-                />
-              </div>
-              <p className="mt-1 text-sm text-mute">
-                Lets each user pull in their owned Steam games from their personal
-                settings. One Steam Web API key covers the whole instance — get a
-                free one at{" "}
-                <a
-                  className="text-amber underline"
-                  href="https://steamcommunity.com/dev/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  steamcommunity.com/dev/apikey
-                </a>
-                .
-              </p>
-              <div className="mt-4">
-                <label className="label">
-                  Steam Web API key{" "}
-                  {instance.hasSteamApiKey && (
-                    <span className="text-xs text-mute">(currently set)</span>
-                  )}
-                </label>
-                <input
-                  type="password"
-                  className="field"
-                  placeholder={instance.hasSteamApiKey ? "••••••••" : ""}
-                  value={steamKeyInput}
-                  onChange={(e) => setSteamKeyInput(e.target.value)}
-                  onBlur={() => steamKeyInput && saveInstance({ steamApiKey: steamKeyInput })}
-                />
-              </div>
-            </section>
-
-            <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-              <h2 className="font-display text-lg font-bold text-parchment">SteamGridDB</h2>
-              <p className="mt-1 text-sm text-mute">
-                Lets a game's page search SteamGridDB for proper portrait cover
-                art — useful when IGDB's own cover is low-res, cropped oddly,
-                or missing. One personal API key covers the whole instance; get
-                a free one at{" "}
-                <a
-                  className="text-amber underline"
-                  href="https://www.steamgriddb.com/profile/preferences/api"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  steamgriddb.com/profile/preferences/api
-                </a>
-                .
-              </p>
-              <div className="mt-4">
-                <label className="label">
-                  SteamGridDB API key{" "}
-                  {instance.hasSteamGridDbApiKey && (
-                    <span className="text-xs text-mute">(currently set)</span>
-                  )}
-                </label>
-                <input
-                  type="password"
-                  className="field"
-                  placeholder={instance.hasSteamGridDbApiKey ? "••••••••" : ""}
-                  value={steamGridDbKeyInput}
-                  onChange={(e) => setSteamGridDbKeyInput(e.target.value)}
-                  onBlur={() =>
-                    steamGridDbKeyInput && saveInstance({ steamGridDbApiKey: steamGridDbKeyInput })
+        <div className="min-w-0 flex-1 space-y-6">
+          {/* --- CONNECTIONS OVERVIEW TAB --- */}
+          {tab === "connections" && (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <ConnectionStatusCard
+                  title="PlayStation Network"
+                  subtitle={
+                    prefs.psnOnlineId || (prefs.hasPsnNpsso ? "Personal NPSSO" : "Not configured")
                   }
+                  avatarUrl={prefs.psnAvatarUrl}
+                  status={
+                    prefs.psnLastError
+                      ? "error"
+                      : psnReady
+                      ? "connected"
+                      : "setup"
+                  }
+                  detail={
+                    prefs.psnLastError
+                      ? prefs.psnLastError
+                      : psnReady
+                      ? prefs.psnLastConnectedAt
+                        ? `Verified ${new Date(prefs.psnLastConnectedAt).toLocaleDateString()}`
+                        : "Ready to sync"
+                      : sharedPsnAvailable
+                      ? "Enter your PSN Online ID to connect"
+                      : "Add your NPSSO token to sync trophies"
+                  }
+                  onConfigure={() => selectTab("playstation")}
+                />
+
+                <ConnectionStatusCard
+                  title="Steam"
+                  subtitle={prefs.steamPersonaName || prefs.steamId || "Not connected"}
+                  avatarUrl={prefs.steamAvatarUrl}
+                  status={
+                    prefs.steamLastError
+                      ? "error"
+                      : steamReady
+                      ? "connected"
+                      : "setup"
+                  }
+                  detail={
+                    prefs.steamLastError
+                      ? prefs.steamLastError
+                      : steamReady
+                      ? prefs.steamLastConnectedAt
+                        ? `Verified ${new Date(prefs.steamLastConnectedAt).toLocaleDateString()}`
+                        : "Ready to sync"
+                      : "Sign in with Steam in one click"
+                  }
+                  onConfigure={() => selectTab("steam")}
+                />
+
+                <ConnectionStatusCard
+                  title="RetroAchievements"
+                  subtitle={prefs.raUsername || "Not configured"}
+                  avatarUrl={null}
+                  status={raReady ? "connected" : "setup"}
+                  detail={
+                    raReady
+                      ? "Classic console achievement tracking active"
+                      : "Connect your RA username & API key"
+                  }
+                  onConfigure={() => selectTab("retro")}
                 />
               </div>
-            </section>
 
-            <UpdatesPanel />
+              {/* Background Sync Actions & Recent Sync Jobs */}
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-parchment">
+                      Background Sync Activity
+                    </h2>
+                    <p className="mt-0.5 text-sm text-mute">
+                      Sync runs asynchronously on the server with automatic delta detection — navigate freely while it works.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!!activeJob}
+                    onClick={() => startSync({ kind: "full", pullNewGames: true, force: false })}
+                    className="btn-primary text-xs"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${activeJob ? "animate-spin" : ""}`} />
+                    {activeJob ? "Syncing…" : "Run full delta sync"}
+                  </button>
+                </div>
+
+                {recentJobs.length === 0 ? (
+                  <p className="mt-4 text-xs text-mute">
+                    No sync runs recorded yet. Connect PlayStation or Steam above and click Run full delta sync.
+                  </p>
+                ) : (
+                  <div className="mt-4 divide-y divide-ink-line/70 overflow-hidden rounded-xl border border-ink-line">
+                    {recentJobs.slice(0, 6).map((j) => (
+                      <div
+                        key={j.id}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-ink-softer/30 px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium capitalize text-parchment">
+                              {j.kind} sync
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                j.status === "completed"
+                                  ? "bg-emerald-500/15 text-emerald-400"
+                                  : j.status === "running" || j.status === "queued"
+                                  ? "bg-amber/15 text-amber"
+                                  : "bg-red-500/15 text-red-400"
+                              }`}
+                            >
+                              {j.status}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-mute">{j.phase}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-mute">
+                          <Clock className="h-3 w-3" />
+                          {new Date(j.startedAt).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* --- PLAYSTATION TAB --- */}
+          {tab === "playstation" && (
+            <PsnSync
+              enabled={prefs.psnEnabled}
+              onlineId={prefs.psnOnlineId}
+              hasNpsso={prefs.hasPsnNpsso}
+              sharedPsnAvailable={sharedPsnAvailable}
+              avatarUrl={prefs.psnAvatarUrl}
+              lastConnectedAt={prefs.psnLastConnectedAt}
+              lastError={prefs.psnLastError}
+              onToggle={(v) => savePrefs({ psnEnabled: v })}
+              onSaveOnlineId={(v) => savePrefs({ psnOnlineId: v })}
+              onSaveNpsso={(v) => savePrefs({ psnNpsso: v })}
+              onClearNpsso={() => savePrefs({ clearPsnNpsso: true })}
+            />
+          )}
+
+          {/* --- STEAM TAB --- */}
+          {tab === "steam" && (
+            <div className="space-y-6">
+              <SteamImport
+                initialSteamId={prefs.steamId}
+                available={instance.steamImportEnabled && instance.hasSteamApiKey}
+                personaName={prefs.steamPersonaName}
+                avatarUrl={prefs.steamAvatarUrl}
+                steamLevel={prefs.steamLevel}
+                lastConnectedAt={prefs.steamLastConnectedAt}
+                lastError={prefs.steamLastError}
+                openidBanner={openidBanner}
+                onSteamIdChanged={(next) => setPrefs((p) => (p ? { ...p, steamId: next } : p))}
+              />
+              <SteamAchievements
+                hasSteamId={!!prefs.steamId}
+                available={instance.steamImportEnabled && instance.hasSteamApiKey}
+              />
+            </div>
+          )}
+
+          {/* --- RETRO & EXTERNAL LINKS TAB --- */}
+          {tab === "retro" && (
+            <div className="space-y-6">
+              <RetroAchievements
+                enabled={prefs.raEnabled}
+                username={prefs.raUsername}
+                hasApiKey={prefs.hasRaApiKey}
+                onToggle={(v) => savePrefs({ raEnabled: v })}
+                onSaveUsername={(v) => savePrefs({ raUsername: v })}
+                onSaveApiKey={(v) => savePrefs({ raApiKey: v })}
+              />
+
+              <section className="gv-surface p-5 sm:p-6">
+                <h2 className="font-display text-lg font-bold text-parchment">
+                  External Profile Links
+                </h2>
+                <p className="mt-1 text-sm text-mute">
+                  Optional quick-links to your Exophase or PSNProfiles pages, displayed on the Achievements page.
+                </p>
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="label">Exophase profile URL</label>
+                    <input
+                      className="field"
+                      placeholder="https://www.exophase.com/user/..."
+                      defaultValue={prefs.exophaseUrl}
+                      onBlur={(e) => savePrefs({ exophaseUrl: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label">PSNProfiles URL</label>
+                    <input
+                      className="field"
+                      placeholder="https://psnprofiles.com/..."
+                      defaultValue={prefs.psnProfilesUrl}
+                      onBlur={(e) => savePrefs({ psnProfilesUrl: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* --- DISPLAY & THEME TAB --- */}
+          {tab === "display" && (
+            <div className="space-y-6">
+              <section className="gv-surface p-5 sm:p-6">
+                <h2 className="font-display text-lg font-bold text-parchment">Appearance</h2>
+                <p className="mt-1 text-sm text-mute">
+                  Choose between Collector&apos;s Vault obsidian dark, warm alabaster light, or follow your OS.
+                </p>
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {(
+                    [
+                      {
+                        id: "dark" as const,
+                        label: "Dark Obsidian",
+                        desc: "Deep slate & warm gold",
+                        icon: Moon,
+                        swatch: "bg-[#0C0E13] border-[#2A3040]",
+                        dot: "bg-[#E5A93B]",
+                      },
+                      {
+                        id: "light" as const,
+                        label: "Light Alabaster",
+                        desc: "Warm parchment & amber",
+                        icon: Sun,
+                        swatch: "bg-[#F5F2EC] border-[#DAD4C7]",
+                        dot: "bg-[#BA7A12]",
+                      },
+                      {
+                        id: "system" as const,
+                        label: "System",
+                        desc: "Match device preference",
+                        icon: Monitor,
+                        swatch: "bg-gradient-to-br from-[#0C0E13] 50% to-[#F5F2EC] 50% border-ink-line",
+                        dot: "bg-amber",
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const Icon = opt.icon;
+                    const active = theme === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTheme(opt.id)}
+                        className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition ${
+                          active
+                            ? "border-amber bg-amber/10 ring-1 ring-amber/40"
+                            : "border-ink-line bg-ink-softer/40 hover:border-mute/60"
+                        }`}
+                      >
+                        <div
+                          className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg border ${opt.swatch}`}
+                        >
+                          <span className={`h-3 w-3 rounded-full ${opt.dot}`} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-sm font-semibold text-parchment">
+                            <Icon className="h-3.5 w-3.5 text-amber" />
+                            <span>{opt.label}</span>
+                          </div>
+                          <p className="text-xs text-mute">{opt.desc}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-parchment">Play Status &amp; Dimming</h2>
+                    <p className="mt-0.5 text-sm text-mute">
+                      Customize status indicators and dim finished titles in your shelf.
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={prefs.statusBadgeEnabled}
+                    onChange={(v) => savePrefs({ statusBadgeEnabled: v })}
+                  />
+                </div>
+
+                <div className="mt-4 space-y-3 border-t border-ink-line/70 pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-parchment">Dim completed &amp; platinum covers</span>
+                    <Toggle
+                      checked={prefs.dimCompleted}
+                      onChange={(v) => savePrefs({ dimCompleted: v })}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm text-parchment">Dim &ldquo;Played previously&rdquo; covers</span>
+                    <Toggle
+                      checked={prefs.dimPlayedPreviously}
+                      onChange={(v) => savePrefs({ dimPlayedPreviously: v })}
+                    />
+                  </div>
+                  <div
+                    className={
+                      prefs.dimCompleted || prefs.dimPlayedPreviously ? "" : "opacity-40"
+                    }
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-mute">Dim strength</span>
+                      <span className="font-semibold tabular-nums text-parchment">{dimStrength}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={95}
+                      step={5}
+                      value={dimStrength}
+                      disabled={!prefs.dimCompleted && !prefs.dimPlayedPreviously}
+                      onChange={(e) => setDimStrength(Number(e.target.value))}
+                      onPointerUp={(e) => savePrefs({ dimStrength: Number(e.currentTarget.value) })}
+                      onKeyUp={(e) => savePrefs({ dimStrength: Number(e.currentTarget.value) })}
+                      className="mt-1.5 w-full accent-amber"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {PLAY_STATUS_OPTIONS.map((opt) => (
+                    <div
+                      key={opt.value}
+                      className="flex items-center gap-3 rounded-lg border border-ink-line/70 bg-ink-softer/40 px-3 py-2"
+                    >
+                      <span className="flex h-6 w-6 items-center justify-center">
+                        <StatusMark
+                          status={opt.value}
+                          colors={statusColors}
+                          idSuffix={`set-${opt.value}`}
+                        />
+                      </span>
+                      <span className="flex-1 text-sm text-parchment">{opt.label}</span>
+                      <input
+                        type="color"
+                        className="h-8 w-10 cursor-pointer rounded border border-ink-line bg-ink-soft"
+                        value={statusColors[opt.value]}
+                        onChange={(e) => updateStatusColor(opt.value, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => savePrefs({ statusColors })}
+                    className="btn-primary text-xs"
+                  >
+                    Save status colours
+                  </button>
+                  <button type="button" onClick={resetStatusColors} className="btn-secondary text-xs">
+                    Reset defaults
+                  </button>
+                </div>
+              </section>
+
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-parchment">Score Badges</h2>
+                    <p className="mt-0.5 text-sm text-mute">
+                      Customize colour bands for the IGDB rating badge on each cover.
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={prefs.scoreBadgeEnabled}
+                    onChange={(v) => savePrefs({ scoreBadgeEnabled: v })}
+                  />
+                </div>
+
+                <div className="mt-4 space-y-2 overflow-x-auto">
+                  <div className="grid min-w-[20rem] grid-cols-[2.25rem_1fr_1fr_auto_auto_1.5rem] items-center gap-2 text-xs text-mute">
+                    <span />
+                    <span>Min</span>
+                    <span>Max</span>
+                    <span>Circle</span>
+                    <span>Text</span>
+                    <span />
+                  </div>
+                  {bands.map((band, i) => (
+                    <div
+                      key={i}
+                      className="grid min-w-[20rem] grid-cols-[2.25rem_1fr_1fr_auto_auto_1.5rem] items-center gap-2"
+                    >
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-full font-display text-xs font-bold ring-1 ring-black/20"
+                        style={{ backgroundColor: band.bg, color: band.fg }}
+                      >
+                        {band.max}
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        className="field py-1.5 text-xs"
+                        value={band.min}
+                        onChange={(e) => updateBand(i, { min: clampScore(parseInt(e.target.value, 10)) })}
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        className="field py-1.5 text-xs"
+                        value={band.max}
+                        onChange={(e) => updateBand(i, { max: clampScore(parseInt(e.target.value, 10)) })}
+                      />
+                      <input
+                        type="color"
+                        className="h-8 w-10 cursor-pointer rounded border border-ink-line bg-ink-soft"
+                        value={band.bg}
+                        onChange={(e) => updateBand(i, { bg: e.target.value })}
+                      />
+                      <input
+                        type="color"
+                        className="h-8 w-10 cursor-pointer rounded border border-ink-line bg-ink-soft"
+                        value={band.fg}
+                        onChange={(e) => updateBand(i, { fg: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeBand(i)}
+                        className="text-mute transition hover:text-red-400"
+                        aria-label="Remove band"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={addBand} className="btn-secondary text-xs">
+                    + Add band
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => savePrefs({ scoreBadgeBands: bands })}
+                    className="btn-primary text-xs"
+                  >
+                    Save badge colours
+                  </button>
+                  <button type="button" onClick={resetBands} className="btn-secondary text-xs">
+                    Reset defaults
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* --- ACCOUNT & BACKUP TAB --- */}
+          {tab === "account" && (
+            <div className="space-y-6">
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-parchment">Account Security</h2>
+                    <p className="mt-0.5 text-sm text-mute">Update your username or password.</p>
+                  </div>
+                  <button onClick={handleLogout} className="btn-secondary text-xs text-red-400">
+                    <LogOut className="h-3.5 w-3.5" />
+                    Log out
+                  </button>
+                </div>
+
+                <form onSubmit={handleAccountSubmit} className="mt-5 space-y-4">
+                  <div>
+                    <label className="label">Current password</label>
+                    <input
+                      type="password"
+                      required
+                      className="field"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="label">New username (optional)</label>
+                      <input
+                        className="field"
+                        value={newUsername}
+                        onChange={(e) => setNewUsername(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="label">New password (optional)</label>
+                      <input
+                        type="password"
+                        className="field"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {accountMsg && <p className="text-xs text-amber">{accountMsg}</p>}
+                  <button type="submit" disabled={accountSaving} className="btn-primary text-xs">
+                    {accountSaving ? "Saving…" : "Update account"}
+                  </button>
+                </form>
+              </section>
+
+              <section className="gv-surface p-5 sm:p-6">
+                <h2 className="font-display text-lg font-bold text-parchment">Personal Backup &amp; Restore</h2>
+                <p className="mt-1 text-sm text-mute">
+                  Export every game in your account and your preferences as JSON, or restore from a previous backup.
+                </p>
+
+                <div className="mt-4">
+                  <a href="/api/backup" download className="btn-secondary text-xs">
+                    <Download className="h-3.5 w-3.5" />
+                    Download my backup (.json)
+                  </a>
+                </div>
+
+                <div className="mt-5 space-y-3 border-t border-ink-line/70 pt-4">
+                  <label className="label">Restore from JSON file</label>
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                    className="block w-full text-xs text-mute file:mr-3 file:rounded-md file:border file:border-ink-line file:bg-ink-softer file:px-3 file:py-1.5 file:text-parchment"
+                  />
+                  <div className="flex flex-wrap gap-4 text-xs text-parchment">
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="importmode"
+                        checked={importMode === "merge"}
+                        onChange={() => setImportMode("merge")}
+                        className="accent-amber"
+                      />
+                      Merge (keep existing games)
+                    </label>
+                    <label className="flex items-center gap-1.5">
+                      <input
+                        type="radio"
+                        name="importmode"
+                        checked={importMode === "replace"}
+                        onChange={() => setImportMode("replace")}
+                        className="accent-amber"
+                      />
+                      Replace (wipe current games first)
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={runImport}
+                    disabled={!importFile || backupBusy}
+                    className="btn-primary text-xs"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    {backupBusy ? "Importing…" : "Import backup"}
+                  </button>
+                  {backupMsg && <p className="text-xs text-amber">{backupMsg}</p>}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* --- SITE ADMINISTRATION TAB (ADMIN ONLY) --- */}
+          {tab === "admin" && instance.isAdmin && (
+            <div className="space-y-6">
+              {/* Shared Instance PlayStation Token (Exophase Model!) */}
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-lg font-bold text-parchment">
+                        Shared PlayStation Service Token
+                      </h2>
+                      <span className="rounded-full border border-teal/40 bg-teal/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
+                        Exophase-style
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-mute">
+                      Configure one instance-wide PlayStation NPSSO token so any user on this GameVault can
+                      sync simply by entering their public PSN Online ID — no personal NPSSO token required.
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={instance.sharedPsnEnabled}
+                    onChange={(v) => saveInstance({ sharedPsnEnabled: v })}
+                  />
+                </div>
+
+                {instance.sharedPsnLastError && (
+                  <p className="mt-3 text-xs text-amber">{instance.sharedPsnLastError}</p>
+                )}
+
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+                  <div className="flex-1">
+                    <label className="label">
+                      Shared NPSSO token{" "}
+                      {instance.hasSharedPsnNpsso && (
+                        <span className="text-emerald-400">(active &amp; auto-refreshing)</span>
+                      )}
+                    </label>
+                    <input
+                      type="password"
+                      className="field"
+                      placeholder={instance.hasSharedPsnNpsso ? "••••••••••••••••" : "Paste 64-char NPSSO token"}
+                      value={sharedPsnNpssoInput}
+                      onChange={(e) => setSharedPsnNpssoInput(e.target.value)}
+                      onBlur={() =>
+                        sharedPsnNpssoInput.trim() &&
+                        saveInstance({ sharedPsnNpsso: sharedPsnNpssoInput.trim() })
+                      }
+                    />
+                  </div>
+                  {instance.hasSharedPsnNpsso && (
+                    <button
+                      type="button"
+                      onClick={() => saveInstance({ clearSharedPsnNpsso: true })}
+                      className="btn-secondary text-xs text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Clear token
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* Core API Integrations */}
+              <section className="gv-surface divide-y divide-ink-line/70 p-5 sm:p-6">
+                <div className="pb-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-parchment">Steam Web API</h2>
+                      <p className="mt-0.5 text-xs text-mute">
+                        One free key covers all users — get one at{" "}
+                        <a
+                          className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                          href="https://steamcommunity.com/dev/apikey"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          steamcommunity.com/dev/apikey <ExternalLink className="h-3 w-3" />
+                        </a>
+                        .
+                      </p>
+                    </div>
+                    <Toggle
+                      checked={instance.steamImportEnabled}
+                      onChange={(v) => saveInstance({ steamImportEnabled: v })}
+                    />
+                  </div>
+                  <div className="mt-3">
+                    <label className="label">
+                      Steam Web API Key {instance.hasSteamApiKey && <span className="text-emerald-400">(set)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      className="field"
+                      placeholder={instance.hasSteamApiKey ? "••••••••" : ""}
+                      value={steamKeyInput}
+                      onChange={(e) => setSteamKeyInput(e.target.value)}
+                      onBlur={() => steamKeyInput && saveInstance({ steamApiKey: steamKeyInput })}
+                    />
+                  </div>
+                </div>
+
+                <div className="py-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-parchment">IGDB Metadata</h2>
+                      <p className="mt-0.5 text-xs text-mute">
+                        Cover art, release dates, summaries, Discover, and Release Calendar via Twitch developer credentials.
+                      </p>
+                    </div>
+                    <Toggle
+                      checked={instance.igdbEnabled}
+                      onChange={(v) => saveInstance({ igdbEnabled: v })}
+                    />
+                  </div>
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="label">Twitch Client ID</label>
+                      <input
+                        className="field"
+                        defaultValue={instance.twitchClientId}
+                        onBlur={(e) => saveInstance({ twitchClientId: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <label className="label">
+                        Twitch Client Secret{" "}
+                        {instance.hasTwitchClientSecret && <span className="text-emerald-400">(set)</span>}
+                      </label>
+                      <input
+                        type="password"
+                        className="field"
+                        placeholder={instance.hasTwitchClientSecret ? "••••••••" : ""}
+                        value={twitchSecretInput}
+                        onChange={(e) => setTwitchSecretInput(e.target.value)}
+                        onBlur={() =>
+                          twitchSecretInput && saveInstance({ twitchClientSecret: twitchSecretInput })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="py-5">
+                  <h2 className="font-display text-base font-bold text-parchment">SteamGridDB Cover Art</h2>
+                  <p className="mt-0.5 text-xs text-mute">
+                    Community portrait cover art fallback from{" "}
+                    <a
+                      className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                      href="https://www.steamgriddb.com/profile/preferences/api"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      steamgriddb.com <ExternalLink className="h-3 w-3" />
+                    </a>
+                    .
+                  </p>
+                  <div className="mt-3">
+                    <label className="label">
+                      API Key {instance.hasSteamGridDbApiKey && <span className="text-emerald-400">(set)</span>}
+                    </label>
+                    <input
+                      type="password"
+                      className="field"
+                      placeholder={instance.hasSteamGridDbApiKey ? "••••••••" : ""}
+                      value={steamGridDbKeyInput}
+                      onChange={(e) => setSteamGridDbKeyInput(e.target.value)}
+                      onBlur={() =>
+                        steamGridDbKeyInput && saveInstance({ steamGridDbApiKey: steamGridDbKeyInput })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 py-5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-ink-line/70 bg-ink-softer/30 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-sm font-bold text-parchment">Currently Free Feed</span>
+                      <Toggle
+                        checked={instance.freeGamesEnabled}
+                        onChange={(v) => saveInstance({ freeGamesEnabled: v })}
+                      />
+                    </div>
+                    <div className="mt-3">
+                      <label className="label">Refresh interval (hours)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={168}
+                        className="field text-xs"
+                        defaultValue={instance.freeGamesTtlHours}
+                        onBlur={(e) => {
+                          const n = Math.min(168, Math.max(1, Math.round(Number(e.target.value))));
+                          if (Number.isFinite(n)) saveInstance({ freeGamesTtlHours: n });
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-ink-line/70 bg-ink-softer/30 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-sm font-bold text-parchment">HowLongToBeat</span>
+                      <Toggle
+                        checked={instance.hltbEnabled}
+                        onChange={(v) => saveInstance({ hltbEnabled: v })}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-ink-line/60 pt-3">
+                      <span className="font-display text-sm font-bold text-parchment">PriceCharting</span>
+                      <Toggle
+                        checked={instance.priceChartingEnabled}
+                        onChange={(v) => saveInstance({ priceChartingEnabled: v })}
+                      />
+                    </div>
+                    <input
+                      className="field text-xs"
+                      defaultValue={instance.currencyApiUrl}
+                      placeholder="https://open.er-api.com/v6/latest/USD"
+                      onBlur={(e) => saveInstance({ currencyApiUrl: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* Users & Invites */}
+              <section className="gv-surface p-5 sm:p-6">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-amber" />
+                  <h2 className="font-display text-lg font-bold text-parchment">Users &amp; Invites</h2>
+                </div>
+                <p className="mt-1 text-sm text-mute">
+                  Each user has an isolated collection and personal credentials.
+                </p>
+
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    className="field flex-1"
+                    placeholder="New username"
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                  />
+                  <button type="button" onClick={inviteUser} className="btn-primary text-xs">
+                    <Copy className="h-3.5 w-3.5" />
+                    Create &amp; copy invite
+                  </button>
+                </div>
+                {usersMsg && <p className="mt-2 text-xs text-amber">{usersMsg}</p>}
+
+                <div className="mt-4 divide-y divide-ink-line/70 overflow-hidden rounded-xl border border-ink-line">
+                  {users.map((u) => (
+                    <div
+                      key={u.id}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-ink-softer/30 px-3.5 py-2.5 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-parchment">{u.username}</span>
+                        {u.role === "admin" && (
+                          <span className="rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber">
+                            admin
+                          </span>
+                        )}
+                        {u.pending && (
+                          <span className="text-xs text-mute">
+                            {u.inviteExpired ? "invite expired" : "invite pending"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {u.pending && (
+                          <button
+                            type="button"
+                            onClick={() => regenInvite(u.id)}
+                            className="btn-secondary h-7 px-2.5 text-xs"
+                          >
+                            {u.inviteExpired ? "New link" : "Copy link"}
+                          </button>
+                        )}
+                        {u.role !== "admin" && (
+                          <button
+                            type="button"
+                            onClick={() => deleteUser(u)}
+                            className="btn-secondary h-7 px-2.5 text-xs text-red-400"
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Full Instance Backup + Updates */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <section className="gv-surface p-5 sm:p-6">
+                  <h2 className="font-display text-lg font-bold text-parchment">Full Instance Backup</h2>
+                  <p className="mt-1 text-xs text-mute">
+                    Disaster recovery export containing every account, game library, and integration setting.
+                  </p>
+                  <div className="mt-4">
+                    <a href="/api/admin/backup" download className="btn-secondary text-xs">
+                      <Download className="h-3.5 w-3.5" />
+                      Download instance backup
+                    </a>
+                  </div>
+                  <div className="mt-4 space-y-2 border-t border-ink-line/70 pt-4">
+                    <label className="label">Restore entire instance</label>
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={(e) => setInstImportFile(e.target.files?.[0] ?? null)}
+                      className="block w-full text-xs text-mute file:mr-3 file:rounded-md file:border file:border-ink-line file:bg-ink-softer file:px-3 file:py-1.5 file:text-parchment"
+                    />
+                    <button
+                      type="button"
+                      onClick={runInstanceRestore}
+                      disabled={!instImportFile || backupBusy}
+                      className="btn-secondary text-xs text-red-400"
+                    >
+                      {backupBusy ? "Restoring…" : "Wipe & restore instance"}
+                    </button>
+                  </div>
+                </section>
+
+                <UpdatesPanel />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-mute">Loading settings…</p>}>
+      <SettingsContent />
+    </Suspense>
+  );
+}
+
+function ConnectionStatusCard({
+  title,
+  subtitle,
+  avatarUrl,
+  status,
+  detail,
+  onConfigure,
+}: {
+  title: string;
+  subtitle: string;
+  avatarUrl: string | null;
+  status: "connected" | "setup" | "error";
+  detail: string;
+  onConfigure: () => void;
+}) {
+  return (
+    <div className="gv-surface flex flex-col justify-between p-4">
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt=""
+                className="h-9 w-9 flex-shrink-0 rounded-full border border-ink-line object-cover"
+              />
+            ) : (
+              <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-ink-softer text-xs font-bold text-mute">
+                {title.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h3 className="truncate font-display text-sm font-bold text-parchment">{title}</h3>
+              <p className="truncate text-xs text-mute">{subtitle}</p>
             </div>
           </div>
-        </>
-      )}
+
+          {status === "connected" ? (
+            <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+              <CheckCircle2 className="h-3 w-3" />
+              Ready
+            </span>
+          ) : status === "error" ? (
+            <span className="inline-flex flex-shrink-0 items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-[10px] font-semibold text-red-400">
+              <AlertTriangle className="h-3 w-3" />
+              Issue
+            </span>
+          ) : (
+            <span className="flex-shrink-0 rounded-full bg-ink-softer px-2 py-0.5 text-[10px] font-medium text-mute">
+              Setup
+            </span>
+          )}
+        </div>
+        <p className="mt-3 line-clamp-2 text-xs text-mute">{detail}</p>
+      </div>
+
+      <button
+        type="button"
+        onClick={onConfigure}
+        className="btn-secondary mt-4 w-full py-1.5 text-xs"
+      >
+        {status === "connected" ? "Manage & sync" : "Configure"}
+      </button>
     </div>
   );
 }
@@ -1003,30 +1466,20 @@ function clampScore(n: number): number {
   return Math.min(100, Math.max(0, Math.round(n)));
 }
 
-function GroupHeading({
-  children,
-  className = "",
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <h2 className={`font-display text-xs font-bold uppercase tracking-widest text-mute ${className}`}>
-      {children}
-    </h2>
-  );
-}
-
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`h-6 w-11 rounded-full transition ${checked ? "bg-amber" : "bg-ink-line"}`}
+      className={`h-6 w-11 flex-shrink-0 rounded-full transition ${
+        checked ? "bg-amber" : "bg-ink-line"
+      }`}
     >
       <span
-        className={`block h-5 w-5 translate-x-0.5 rounded-full bg-ink transition ${
-          checked ? "translate-x-[22px] bg-ink" : ""
+        className={`block h-5 w-5 translate-x-0.5 rounded-full bg-white shadow transition ${
+          checked ? "translate-x-[22px]" : ""
         }`}
       />
     </button>

@@ -6,20 +6,20 @@ const config: Config = {
     extend: {
       colors: {
         ink: {
-          DEFAULT: "#0F1116",
-          soft: "#161922",
-          softer: "#1E222D",
-          line: "#2A2F3D",
+          DEFAULT: "rgb(var(--gv-ink) / <alpha-value>)",
+          soft: "rgb(var(--gv-ink-soft) / <alpha-value>)",
+          softer: "rgb(var(--gv-ink-softer) / <alpha-value>)",
+          line: "rgb(var(--gv-ink-line) / <alpha-value>)",
         },
-        parchment: "#EDEAE2",
-        mute: "#8B90A0",
+        parchment: "rgb(var(--gv-parchment) / <alpha-value>)",
+        mute: "rgb(var(--gv-mute) / <alpha-value>)",
         amber: {
-          DEFAULT: "#E3A63E",
-          bright: "#F0BE5F",
-          dim: "#8A6A2E",
+          DEFAULT: "rgb(var(--gv-amber) / <alpha-value>)",
+          bright: "rgb(var(--gv-amber-bright) / <alpha-value>)",
+          dim: "rgb(var(--gv-amber-dim) / <alpha-value>)",
         },
         teal: {
-          DEFAULT: "#4E9E97",
+          DEFAULT: "rgb(var(--gv-teal) / <alpha-value>)",
         },
       },
       fontFamily: {
@@ -27,10 +27,15 @@ const config: Config = {
         body: ["var(--font-body)", "sans-serif"],
       },
       borderRadius: {
-        card: "10px",
+        card: "12px",
+      },
+      boxShadow: {
+        card: "0 1px 2px rgb(0 0 0 / 0.16), 0 8px 24px -12px rgb(0 0 0 / 0.35)",
+        "card-hover": "0 4px 12px rgb(0 0 0 / 0.22), 0 16px 32px -12px rgb(0 0 0 / 0.45)",
       },
     },
   },
   plugins: [],
 };
+
 export default config;

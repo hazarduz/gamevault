@@ -1,22 +1,23 @@
 "use client";
 
-// PlayStation trophy sync, its own component (previously inline in
-// Settings). Three independent actions now instead of two:
-//  - "Scan for games" lists every PSN title on the account. Each row
-//    defaults to whatever /api/psn/scan suggests: an existing unlinked
-//    collection game if one looks like a match, or — when there isn't
-//    one — "Add as new game", since every title PSN returns here has, by
-//    definition, actually been launched (that's when Sony allocates its
-//    trophy set). That default is what makes this "automatic": nothing
-//    needs decided by hand unless the suggestion is wrong.
-//  - "Link & sync selected" splits the ticked rows into two calls:
-//    /api/psn/apply for anything pointed at an existing game,
-//    /api/psn/import for anything left on "Add as new game" (which also
-//    searches IGDB first for cover art, same as Steam library import).
-//  - "Sync linked games" refreshes everything already linked.
-
 import { useState } from "react";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  Search,
+  PlugZap,
+  ExternalLink,
+  RotateCcw,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+} from "lucide-react";
 import { PLATFORM_OPTIONS } from "@/lib/platforms";
+import { TROPHY_TIER_COLORS } from "@/lib/trophy-colors";
+import { useSync } from "@/components/SyncProvider";
+import { formatPlaytimeCompact } from "@/components/GameCard";
 
 interface TrophyCounts {
   bronze: number;
@@ -40,6 +41,9 @@ interface Proposal {
   psnPlatform: string;
   mappedPlatform: string;
   iconUrl: string | null;
+  progress: number;
+  playtimeMinutes: number | null;
+  lastPlayedDateTime: string | null;
   defined: TrophyCounts;
   earned: TrophyCounts;
   suggestedGameId: string | null;
@@ -49,15 +53,31 @@ interface ScanResult {
   proposals: Proposal[];
   games: { id: string; title: string; platform: string }[];
   linkedCount: number;
+  totalPsnTitles: number;
 }
 
 interface Row extends Proposal {
-  choice: string; // "" skip | "NEW" | an existing game's id
+  choice: string;
   matches: IgdbHit[];
-  matchIdx: number; // -1 = no IGDB match / add as typed
+  matchIdx: number;
   platform: string;
   format: "Physical" | "Digital";
   searching: boolean;
+}
+
+interface Diagnostic {
+  ok: boolean;
+  mode: "personal" | "shared";
+  onlineId: string;
+  accountId: string;
+  avatarUrl: string | null;
+  trophyLevel: number | null;
+  progress: number | null;
+  earned: TrophyCounts | null;
+  totalTrophies: number | null;
+  totalTitles: number | null;
+  tokenExpiresAt: string | null;
+  privacyWarning: string | null;
 }
 
 const NEW = "NEW";
@@ -81,28 +101,65 @@ export default function PsnSync({
   enabled,
   onlineId,
   hasNpsso,
+  sharedPsnAvailable,
+  avatarUrl,
+  lastConnectedAt,
+  lastError,
   onToggle,
   onSaveOnlineId,
   onSaveNpsso,
+  onClearNpsso,
 }: {
   enabled: boolean;
   onlineId: string;
   hasNpsso: boolean;
+  sharedPsnAvailable: boolean;
+  avatarUrl: string | null;
+  lastConnectedAt: string | null;
+  lastError: string | null;
   onToggle: (v: boolean) => void;
   onSaveOnlineId: (v: string) => void;
   onSaveNpsso: (v: string) => void;
+  onClearNpsso: () => void;
 }) {
+  const { startSync, activeJob } = useSync();
+  const [onlineIdInput, setOnlineIdInput] = useState(onlineId);
   const [npssoInput, setNpssoInput] = useState("");
+  const [showGuide, setShowGuide] = useState(!hasNpsso && !sharedPsnAvailable);
+  const [testing, setTesting] = useState(false);
+  const [diagnostic, setDiagnostic] = useState<Diagnostic | null>(null);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [linkedCount, setLinkedCount] = useState(0);
   const [games, setGames] = useState<{ id: string; title: string; platform: string }[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
 
+  const hasToken = hasNpsso || sharedPsnAvailable;
+  const usingShared = !hasNpsso && sharedPsnAvailable;
+  const canOperate = enabled && hasToken && (!usingShared || !!onlineIdInput.trim());
+
+  async function testConnection() {
+    setTesting(true);
+    setMsg(null);
+    setDiagnostic(null);
+    try {
+      const res = await fetch("/api/psn/test", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Connection test failed.");
+      setDiagnostic(data);
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function scan() {
     setBusy(true);
     setMsg(null);
     setRows([]);
+    setProgress("Fetching your PlayStation trophy library & playtime…");
     try {
       const res = await fetch("/api/psn/scan", { method: "POST" });
       const data = await res.json();
@@ -112,12 +169,22 @@ export default function PsnSync({
       setGames(scanResult.games);
 
       if (scanResult.proposals.length === 0) {
-        setMsg("Every PSN game is already linked, or none were found on that account.");
+        setProgress(null);
+        setMsg(
+          scanResult.linkedCount > 0
+            ? `All ${scanResult.totalPsnTitles} PlayStation titles are already linked.`
+            : "No PlayStation titles were found on this account."
+        );
         return;
       }
 
       const out: Row[] = [];
       for (let i = 0; i < scanResult.proposals.length; i += 4) {
+        setProgress(
+          `Matching ${Math.min(i + 4, scanResult.proposals.length)} of ${
+            scanResult.proposals.length
+          } titles against IGDB…`
+        );
         const batch = scanResult.proposals.slice(i, i + 4);
         const results = await Promise.all(batch.map((p) => searchIgdb(p.psnName)));
         batch.forEach((p, j) => {
@@ -134,13 +201,15 @@ export default function PsnSync({
         });
       }
       setRows(out);
+      setProgress(null);
       const newCount = out.filter((r) => r.choice === NEW).length;
       setMsg(
-        `Found ${out.length} game${out.length === 1 ? "" : "s"} — ` +
-          `${newCount} queued to add as new, ${out.length - newCount} matched to an existing game. ` +
-          `Review below, then Link & sync.`
+        `Found ${out.length} unlinked title${out.length === 1 ? "" : "s"} — ${newCount} new, ${
+          out.length - newCount
+        } matched to existing games.`
       );
     } catch (e: any) {
+      setProgress(null);
       setMsg(e.message);
     } finally {
       setBusy(false);
@@ -187,6 +256,8 @@ export default function PsnSync({
               npServiceName: r.npServiceName,
               psnName: r.psnName,
               gameId: r.choice,
+              playtimeMinutes: r.playtimeMinutes,
+              lastPlayedDateTime: r.lastPlayedDateTime,
             })),
           }),
         });
@@ -209,6 +280,9 @@ export default function PsnSync({
               platform: r.platform,
               format: r.format,
               igdbId: r.matchIdx >= 0 ? r.matches[r.matchIdx]?.igdbId : undefined,
+              iconUrl: r.iconUrl,
+              playtimeMinutes: r.playtimeMinutes,
+              lastPlayedDateTime: r.lastPlayedDateTime,
             })),
           }),
         });
@@ -221,9 +295,9 @@ export default function PsnSync({
 
       setRows([]);
       setMsg(
-        `Linked ${linked}, added ${imported} new` +
-          (platinums ? ` (${platinums} with the platinum already earned)` : "") +
-          (errors.length ? `. ${errors.length} failed — try those again later.` : ".")
+        `Linked ${linked}, imported ${imported} new` +
+          (platinums ? ` (${platinums} platinum)` : "") +
+          (errors.length ? ` · ${errors.length} failed` : ".")
       );
     } catch (e: any) {
       setMsg(e.message);
@@ -232,183 +306,393 @@ export default function PsnSync({
     }
   }
 
-  async function syncAll() {
-    setBusy(true);
+  async function triggerSync(force: boolean) {
     setMsg(null);
     try {
-      const res = await fetch("/api/psn/sync-all", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed");
-      setMsg(
-        data.synced === 0 && data.remaining === 0
-          ? "No linked games to sync yet — scan and link some above first."
-          : `Synced ${data.synced} game${data.synced === 1 ? "" : "s"}` +
-              (data.remaining ? `. ${data.remaining} left — press again to continue.` : ".") +
-              (data.errors?.length ? ` ${data.errors.length} failed.` : "")
-      );
+      await startSync({ kind: "psn", force, pullNewGames: false });
     } catch (e: any) {
       setMsg(e.message);
-    } finally {
-      setBusy(false);
     }
   }
 
   const selectedCount = rows.filter((r) => r.choice !== "").length;
+  const shownAvatar = diagnostic?.avatarUrl ?? avatarUrl;
 
   return (
-    <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold text-parchment">PlayStation trophies</h2>
-        <Toggle checked={enabled} onChange={onToggle} />
+    <section className="gv-surface p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          {shownAvatar ? (
+            <img
+              src={shownAvatar}
+              alt=""
+              className="h-11 w-11 rounded-full border border-ink-line object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/15 font-display text-sm font-bold text-sky-400">
+              PSN
+            </div>
+          )}
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-bold text-parchment">
+                PlayStation Network
+              </h2>
+              {usingShared && (
+                <span className="rounded-full border border-teal/40 bg-teal/10 px-2 py-0.5 text-[11px] font-medium text-teal">
+                  Shared instance token active
+                </span>
+              )}
+              {hasNpsso && (
+                <span className="rounded-full border border-amber/40 bg-amber/10 px-2 py-0.5 text-[11px] font-medium text-amber">
+                  Personal OAuth2 active
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-sm text-mute">
+              Auto-refreshed OAuth2 session, delta trophy syncing, DLC groups, and real playtime tracking.
+            </p>
+          </div>
+        </div>
+        <Toggle checked={enabled} onChange={onToggle} label="Enable PlayStation sync" />
       </div>
-      <p className="mt-1 text-sm text-mute">
-        Pulls every PSN title you&rsquo;ve played — whether it&rsquo;s already in your
-        collection or not — along with its full trophy list. A title only
-        shows up here once you&rsquo;ve actually launched it, so there&rsquo;s nothing
-        to filter: everything found has time logged against it. Earning the
-        platinum also marks the game <span className="text-parchment">Platinum/100% Achieved</span>.
-      </p>
-      <p className="mt-2 text-xs text-mute">
-        Token: sign in at playstation.com, then open{" "}
-        <a
-          className="text-amber underline"
-          href="https://ca.account.sony.com/api/v1/ssocookie"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          ca.account.sony.com/api/v1/ssocookie
-        </a>{" "}
-        and copy the <code>npsso</code> value. It lasts about two months.
-      </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-4">
+      {/* Diagnostic / Connection Status Panel */}
+      {(diagnostic || lastError) && (
+        <div
+          className={`mt-4 rounded-xl border p-3.5 text-xs ${
+            diagnostic?.ok
+              ? "border-emerald-500/30 bg-emerald-500/10"
+              : "border-amber/40 bg-amber/10"
+          }`}
+        >
+          {diagnostic ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-medium text-parchment">
+                  {diagnostic.ok ? (
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-amber" />
+                  )}
+                  <span>
+                    Connected as <strong>{diagnostic.onlineId}</strong>
+                    {diagnostic.trophyLevel ? ` · Level ${diagnostic.trophyLevel}` : ""}
+                  </span>
+                </div>
+                {diagnostic.totalTitles != null && (
+                  <span className="text-mute">
+                    {diagnostic.totalTitles.toLocaleString()} trophy lists detected
+                  </span>
+                )}
+              </div>
+
+              {diagnostic.earned && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  {(["platinum", "gold", "silver", "bronze"] as const).map((t) => (
+                    <span key={t} className="inline-flex items-center gap-1.5 text-parchment">
+                      <span
+                        className="inline-block h-2 w-2 rounded-full"
+                        style={{ backgroundColor: TROPHY_TIER_COLORS[t] }}
+                      />
+                      <strong className="tabular-nums">{diagnostic.earned![t]}</strong>
+                      <span className="capitalize text-mute">{t}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {diagnostic.privacyWarning && (
+                <p className="text-amber">{diagnostic.privacyWarning}</p>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-start gap-2 text-amber">
+              <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <span>{lastError}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Credential fields */}
+      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="label">PSN Online ID</label>
           <input
             className="field"
-            defaultValue={onlineId}
-            onBlur={(e) => onSaveOnlineId(e.target.value)}
+            placeholder="YourPSNUsername"
+            value={onlineIdInput}
+            onChange={(e) => setOnlineIdInput(e.target.value)}
+            onBlur={() => {
+              if (onlineIdInput.trim() !== onlineId) onSaveOnlineId(onlineIdInput.trim());
+            }}
           />
+          <p className="mt-1 text-[11px] text-mute">
+            {usingShared
+              ? "Required — GameVault uses the site's shared PSN connection to read your public trophy list."
+              : "Leave blank to default to the owner of your NPSSO token."}
+          </p>
         </div>
+
         <div>
-          <label className="label">
-            NPSSO token {hasNpsso && <span className="text-xs text-mute">(currently set)</span>}
-          </label>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label className="text-xs font-medium tracking-wide text-mute">
+              Personal NPSSO token {usingShared ? "(optional override)" : ""}
+            </label>
+            {hasNpsso && (
+              <button
+                type="button"
+                onClick={onClearNpsso}
+                className="inline-flex items-center gap-1 text-[11px] text-red-400 hover:underline"
+              >
+                <Trash2 className="h-3 w-3" />
+                Remove
+              </button>
+            )}
+          </div>
           <input
             type="password"
             className="field"
-            placeholder={hasNpsso ? "••••••••" : ""}
+            placeholder={hasNpsso ? "•••••••••••••••• (saved & auto-refreshing)" : "Paste 64-char NPSSO token"}
             value={npssoInput}
             onChange={(e) => setNpssoInput(e.target.value)}
             onBlur={() => {
-              if (npssoInput) {
-                onSaveNpsso(npssoInput);
+              if (npssoInput.trim()) {
+                onSaveNpsso(npssoInput.trim());
                 setNpssoInput("");
               }
             }}
           />
+          {lastConnectedAt && !lastError && (
+            <p className="mt-1 text-[11px] text-mute">
+              Last verified {new Date(lastConnectedAt).toLocaleString()}
+            </p>
+          )}
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button type="button" onClick={scan} disabled={busy || !enabled} className="btn-secondary text-xs">
-          {busy ? "Working…" : "Scan for games"}
-        </button>
+      {/* Collapsible guided NPSSO setup */}
+      {!usingShared && (
+        <div className="mt-4 rounded-xl border border-ink-line/70 bg-ink-softer/40 px-3.5 py-2.5">
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            className="flex w-full items-center justify-between text-xs font-medium text-parchment"
+          >
+            <span>How to get your PlayStation NPSSO token (takes 30 seconds)</span>
+            {showGuide ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+          {showGuide && (
+            <ol className="mt-2.5 list-decimal space-y-1.5 pl-4 text-xs text-mute">
+              <li>
+                Sign in to{" "}
+                <a
+                  href="https://www.playstation.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                >
+                  playstation.com <ExternalLink className="h-3 w-3" />
+                </a>{" "}
+                in this browser.
+              </li>
+              <li>
+                Open{" "}
+                <a
+                  href="https://ca.account.sony.com/api/v1/ssocookie"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                >
+                  ca.account.sony.com/api/v1/ssocookie <ExternalLink className="h-3 w-3" />
+                </a>{" "}
+                and copy the 64-character value next to <code>&quot;npsso&quot;</code>.
+              </li>
+              <li>
+                Paste it above and click <strong>Test connection</strong>. GameVault automatically caches and
+                refreshes OAuth2 tokens so it stays connected smoothly for ~2 months.
+              </li>
+            </ol>
+          )}
+        </div>
+      )}
+
+      {/* Action buttons */}
+      <div className="mt-5 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={syncAll}
-          disabled={busy || !enabled}
+          onClick={testConnection}
+          disabled={testing || !canOperate}
+          className="btn-primary text-xs"
+        >
+          <PlugZap className={`h-3.5 w-3.5 ${testing ? "animate-pulse" : ""}`} />
+          {testing ? "Testing…" : "Test connection"}
+        </button>
+
+        <button
+          type="button"
+          onClick={scan}
+          disabled={busy || !canOperate}
           className="btn-secondary text-xs"
         >
-          {busy ? "Working…" : "Sync linked games"}
+          <Search className="h-3.5 w-3.5" />
+          {busy ? "Scanning…" : "Scan PSN library"}
         </button>
-        {msg && <span className="text-xs text-amber">{msg}</span>}
+
+        <button
+          type="button"
+          onClick={() => triggerSync(false)}
+          disabled={!!activeJob || !canOperate}
+          className="btn-secondary text-xs"
+          title="Fast delta sync — only fetches full trophy lists for titles whose progress changed"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${activeJob?.kind === "psn" ? "animate-spin text-amber" : ""}`} />
+          Quick sync trophies
+        </button>
+
+        <button
+          type="button"
+          onClick={() => triggerSync(true)}
+          disabled={!!activeJob || !canOperate}
+          className="btn-ghost text-xs"
+          title="Re-fetch every linked PlayStation game's trophies"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Force full resync
+        </button>
       </div>
 
-      {rows.length > 0 && (
-        <div className="mt-4 space-y-2">
-          <p className="text-xs text-mute">
-            {selectedCount} of {rows.length} ticked · {linkedCount} already linked.
-          </p>
-          {rows.map((r) => (
-            <div key={r.npCommunicationId} className="rounded-card border border-ink-line bg-ink p-2">
-              <div className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_1fr] sm:items-start sm:gap-3">
-                <span className="text-sm text-parchment">
-                  {r.psnName}
-                  <span className="text-xs text-mute">
-                    {" "}
-                    · {r.psnPlatform} · {totalOf(r.earned)}/{totalOf(r.defined)} earned
-                  </span>
-                </span>
-                <select
-                  className="field text-xs"
-                  value={r.choice}
-                  onChange={(e) => patch(r.npCommunicationId, { choice: e.target.value })}
-                >
-                  <option value="">— skip —</option>
-                  <option value={NEW}>+ Add as new game</option>
-                  {games.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} — {g.platform}
-                    </option>
-                  ))}
-                </select>
-              </div>
+      {(progress || msg) && (
+        <p className="mt-3 text-xs text-amber">{progress ?? msg}</p>
+      )}
 
-              {r.choice === NEW && (
-                <div className="mt-2 grid grid-cols-1 gap-2 pl-0 sm:grid-cols-[1fr_8rem_8rem] sm:items-center">
-                  <div>
+      {/* Scan results review table */}
+      {rows.length > 0 && (
+        <div className="mt-5 space-y-2.5 border-t border-ink-line pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-mute">
+              <strong className="text-parchment">{selectedCount}</strong> of {rows.length} selected ·{" "}
+              {linkedCount} already linked
+            </p>
+            <button
+              type="button"
+              onClick={applySelected}
+              disabled={busy || selectedCount === 0}
+              className="btn-primary text-xs"
+            >
+              {busy ? "Applying…" : `Link & import ${selectedCount}`}
+            </button>
+          </div>
+
+          <div className="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+            {rows.map((r) => {
+              const playtime = formatPlaytimeCompact(r.playtimeMinutes);
+              return (
+                <div
+                  key={r.npCommunicationId}
+                  className="rounded-xl border border-ink-line bg-ink-softer/50 p-3"
+                >
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      {r.iconUrl && (
+                        <img
+                          src={r.iconUrl}
+                          alt=""
+                          className="h-10 w-10 flex-shrink-0 rounded-md object-cover"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-parchment">{r.psnName}</p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-mute">
+                          <span>{r.psnPlatform}</span>
+                          <span>·</span>
+                          <span>
+                            {totalOf(r.earned)}/{totalOf(r.defined)} ({r.progress}%)
+                          </span>
+                          {playtime && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-0.5">
+                                <Clock className="h-3 w-3" />
+                                {playtime}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     <select
-                      className="field text-xs"
-                      value={r.matchIdx}
-                      onChange={(e) => patch(r.npCommunicationId, { matchIdx: Number(e.target.value) })}
+                      className="field text-xs sm:w-64"
+                      value={r.choice}
+                      onChange={(e) => patch(r.npCommunicationId, { choice: e.target.value })}
                     >
-                      {r.matches.map((m, i) => (
-                        <option key={m.igdbId} value={i}>
-                          {m.title}
-                          {m.releaseDate ? ` (${m.releaseDate.slice(0, 4)})` : ""}
+                      <option value="">— Skip —</option>
+                      <option value={NEW}>+ Add as new game</option>
+                      {games.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          Link to: {g.title} ({g.platform})
                         </option>
                       ))}
-                      <option value={-1}>Add as typed — no IGDB</option>
                     </select>
-                    <button
-                      type="button"
-                      onClick={() => research(r)}
-                      disabled={r.searching}
-                      className="mt-1 text-[10px] text-amber hover:underline disabled:opacity-50"
-                    >
-                      {r.searching ? "searching…" : "re-search IGDB"}
-                    </button>
                   </div>
-                  <select
-                    className="field text-xs"
-                    value={r.platform}
-                    onChange={(e) => patch(r.npCommunicationId, { platform: e.target.value })}
-                  >
-                    {PLATFORM_OPTIONS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="field text-xs"
-                    value={r.format}
-                    onChange={(e) =>
-                      patch(r.npCommunicationId, { format: e.target.value as "Physical" | "Digital" })
-                    }
-                  >
-                    <option>Physical</option>
-                    <option>Digital</option>
-                  </select>
+
+                  {r.choice === NEW && (
+                    <div className="mt-2.5 grid grid-cols-1 gap-2 border-t border-ink-line/60 pt-2.5 sm:grid-cols-[1fr_9rem_7.5rem]">
+                      <div>
+                        <select
+                          className="field text-xs"
+                          value={r.matchIdx}
+                          onChange={(e) =>
+                            patch(r.npCommunicationId, { matchIdx: Number(e.target.value) })
+                          }
+                        >
+                          {r.matches.map((m, i) => (
+                            <option key={m.igdbId} value={i}>
+                              IGDB: {m.title}
+                              {m.releaseDate ? ` (${m.releaseDate.slice(0, 4)})` : ""}
+                            </option>
+                          ))}
+                          <option value={-1}>Use PSN title &amp; icon (no IGDB)</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => research(r)}
+                          disabled={r.searching}
+                          className="mt-1 text-[11px] text-amber hover:underline disabled:opacity-50"
+                        >
+                          {r.searching ? "Searching IGDB…" : "Re-search IGDB"}
+                        </button>
+                      </div>
+                      <select
+                        className="field text-xs"
+                        value={r.platform}
+                        onChange={(e) => patch(r.npCommunicationId, { platform: e.target.value })}
+                      >
+                        {PLATFORM_OPTIONS.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="field text-xs"
+                        value={r.format}
+                        onChange={(e) =>
+                          patch(r.npCommunicationId, {
+                            format: e.target.value as "Physical" | "Digital",
+                          })
+                        }
+                      >
+                        <option>Physical</option>
+                        <option>Digital</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
-          <div className="pt-2">
-            <button type="button" onClick={applySelected} disabled={busy} className="btn-primary text-xs">
-              Link &amp; sync selected
-            </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -416,16 +700,29 @@ export default function PsnSync({
   );
 }
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`h-6 w-11 rounded-full transition ${checked ? "bg-amber" : "bg-ink-line"}`}
+      className={`h-6 w-11 flex-shrink-0 rounded-full transition ${
+        checked ? "bg-amber" : "bg-ink-line"
+      }`}
     >
       <span
-        className={`block h-5 w-5 translate-x-0.5 rounded-full bg-ink transition ${
-          checked ? "translate-x-[22px] bg-ink" : ""
+        className={`block h-5 w-5 translate-x-0.5 rounded-full bg-white shadow transition ${
+          checked ? "translate-x-[22px]" : ""
         }`}
       />
     </button>

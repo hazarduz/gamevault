@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { Trophy, Award, Sparkles, ExternalLink } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { getUserPrefs } from "@/lib/prefs";
-import { getPsnTrophySummary } from "@/lib/psn";
+import { getPsnStats } from "@/lib/platform-stats";
 import { TROPHY_TIER_COLORS, TROPHY_TIER_LABELS, type TrophyTier } from "@/lib/trophy-colors";
 import { toHttps } from "@/lib/steam-achievements";
 import AchievementsFilters from "@/components/AchievementsFilters";
@@ -18,21 +19,22 @@ interface FeedItem {
   name: string;
   iconUrl: string | null;
   earnedAt: string | null;
-  tier: TrophyTier | null; // trophies only
-  points: number | null; // RetroAchievements only
+  tier: TrophyTier | null;
+  points: number | null;
+  rarityPct: number | null;
   game: { id: string; title: string; platform: string };
 }
 
 const KIND_LABELS: Record<Kind, string> = {
   trophy: "PSN Trophy",
-  achievement: "Steam Achievement",
-  retroachievement: "RetroAchievement",
+  achievement: "Steam",
+  retroachievement: "RetroAchievements",
 };
 
 const KIND_BADGE_COLOR: Record<Kind, string> = {
-  trophy: "bg-sky-500/20 text-sky-300",
-  achievement: "bg-slate-500/20 text-slate-300",
-  retroachievement: "bg-amber/20 text-amber",
+  trophy: "bg-sky-500/15 text-sky-400",
+  achievement: "bg-ink-softer text-parchment",
+  retroachievement: "bg-amber/15 text-amber",
 };
 
 export default async function AchievementsPage({
@@ -47,36 +49,38 @@ export default async function AchievementsPage({
   const platform = searchParams.platform?.trim() || undefined;
   const gameFilter = { userId: user.id, ...(platform ? { platform } : {}) };
 
-  const [trophies, achievements, retroAchievements, platforms, prefs] = await Promise.all([
-    kind && kind !== "trophy"
-      ? []
-      : prisma.trophy.findMany({
-          where: { earned: true, game: gameFilter },
-          include: { game: { select: { id: true, title: true, platform: true } } },
-          orderBy: { earnedAt: "desc" },
-          take: 150,
-        }),
-    kind && kind !== "achievement"
-      ? []
-      : prisma.achievement.findMany({
-          where: { earned: true, game: gameFilter },
-          include: { game: { select: { id: true, title: true, platform: true } } },
-          orderBy: { earnedAt: "desc" },
-          take: 150,
-        }),
-    kind && kind !== "retroachievement"
-      ? []
-      : prisma.retroAchievement.findMany({
-          where: { earned: true, game: gameFilter },
-          include: { game: { select: { id: true, title: true, platform: true } } },
-          orderBy: { earnedAt: "desc" },
-          take: 150,
-        }),
-    prisma.game
-      .findMany({ where: { userId: user.id }, select: { platform: true }, distinct: ["platform"] })
-      .then((rows) => rows.map((r) => r.platform).sort()),
-    getUserPrefs(user.id),
-  ]);
+  const [trophies, achievements, retroAchievements, platforms, prefs, psnStats] =
+    await Promise.all([
+      kind && kind !== "trophy"
+        ? []
+        : prisma.trophy.findMany({
+            where: { earned: true, game: gameFilter },
+            include: { game: { select: { id: true, title: true, platform: true } } },
+            orderBy: { earnedAt: "desc" },
+            take: 150,
+          }),
+      kind && kind !== "achievement"
+        ? []
+        : prisma.achievement.findMany({
+            where: { earned: true, game: gameFilter },
+            include: { game: { select: { id: true, title: true, platform: true } } },
+            orderBy: { earnedAt: "desc" },
+            take: 150,
+          }),
+      kind && kind !== "retroachievement"
+        ? []
+        : prisma.retroAchievement.findMany({
+            where: { earned: true, game: gameFilter },
+            include: { game: { select: { id: true, title: true, platform: true } } },
+            orderBy: { earnedAt: "desc" },
+            take: 150,
+          }),
+      prisma.game
+        .findMany({ where: { userId: user.id }, select: { platform: true }, distinct: ["platform"] })
+        .then((rows) => rows.map((r) => r.platform).sort()),
+      getUserPrefs(user.id),
+      getPsnStats(user.id).catch(() => null),
+    ]);
 
   const feed: FeedItem[] = [
     ...trophies.map((t): FeedItem => ({
@@ -87,6 +91,7 @@ export default async function AchievementsPage({
       earnedAt: t.earnedAt?.toISOString() ?? null,
       tier: t.type as TrophyTier,
       points: null,
+      rarityPct: t.rarityPct,
       game: t.game,
     })),
     ...achievements.map((a): FeedItem => ({
@@ -97,6 +102,7 @@ export default async function AchievementsPage({
       earnedAt: a.earnedAt?.toISOString() ?? null,
       tier: null,
       points: null,
+      rarityPct: a.globalPct,
       game: a.game,
     })),
     ...retroAchievements.map((r): FeedItem => ({
@@ -107,6 +113,7 @@ export default async function AchievementsPage({
       earnedAt: r.earnedAt?.toISOString() ?? null,
       tier: null,
       points: r.points,
+      rarityPct: null,
       game: r.game,
     })),
   ]
@@ -118,20 +125,6 @@ export default async function AchievementsPage({
     prisma.achievement.count({ where: { earned: true, game: { userId: user.id } } }),
     prisma.retroAchievement.count({ where: { earned: true, game: { userId: user.id } } }),
   ]);
-  const totals = {
-    trophies: trophyTotal,
-    achievements: achievementTotal,
-    retroAchievements: retroAchievementTotal,
-  };
-
-  const psnStats =
-    prefs.psnEnabled && prefs.psnNpsso
-      ? await getPsnTrophySummary({
-          psnEnabled: prefs.psnEnabled,
-          psnOnlineId: prefs.psnOnlineId,
-          psnNpsso: prefs.psnNpsso,
-        }).catch(() => null)
-      : null;
 
   const raStats =
     prefs.raEnabled && prefs.raUsername && prefs.raApiKey
@@ -146,94 +139,112 @@ export default async function AchievementsPage({
       : null;
 
   const profileLinks = [
+    prefs.steamProfileUrl ? { label: "Steam Profile", href: prefs.steamProfileUrl } : null,
     prefs.raUsername
-      ? { label: "RetroAchievements", href: `https://retroachievements.org/user/${encodeURIComponent(prefs.raUsername)}` }
+      ? {
+          label: "RetroAchievements",
+          href: `https://retroachievements.org/user/${encodeURIComponent(prefs.raUsername)}`,
+        }
       : null,
     prefs.exophaseUrl ? { label: "Exophase", href: prefs.exophaseUrl } : null,
     prefs.psnProfilesUrl ? { label: "PSNProfiles", href: prefs.psnProfilesUrl } : null,
   ].filter((l): l is { label: string; href: string } => l !== null);
 
   return (
-    <div>
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="font-display text-2xl font-bold text-parchment">Achievements</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+            Achievements &amp; Trophies
+          </h1>
           <p className="mt-1 text-sm text-mute">
-            {totals.trophies + totals.achievements + totals.retroAchievements} unlocked across your
-            collection
+            {(trophyTotal + achievementTotal + retroAchievementTotal).toLocaleString()} unlocked
+            across your synced libraries
           </p>
         </div>
         <AchievementsFilters platforms={platforms} />
       </div>
 
-      {/* --- Summary stats --- */}
-      <div className="mb-6 flex flex-wrap gap-4">
-        <StatCard label="PSN Trophies" value={totals.trophies} />
-        <StatCard label="Steam Achievements" value={totals.achievements} />
-        <StatCard label="RetroAchievements" value={totals.retroAchievements} />
-        {psnStats && <StatCard label="PSN Level" value={psnStats.trophyLevel} />}
-        {raStats && <StatCard label="RA Points" value={raStats.totalPoints} />}
+      {/* Fluid KPI grid */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <StatCard label="PSN Trophies" value={trophyTotal} icon={Trophy} />
+        <StatCard label="Steam Achievements" value={achievementTotal} icon={Award} />
+        <StatCard label="RetroAchievements" value={retroAchievementTotal} icon={Sparkles} />
+        {psnStats && <StatCard label="PSN Level" value={psnStats.trophyLevel} icon={Trophy} accent />}
+        {raStats && <StatCard label="RA Points" value={raStats.totalPoints} icon={Sparkles} accent />}
       </div>
 
       {profileLinks.length > 0 && (
-        <div className="mb-6 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-mute">Profiles:</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-mute">External profiles:</span>
           {profileLinks.map((l) => (
             <a
               key={l.label}
               href={l.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-full border border-ink-line bg-ink-soft px-3 py-1 text-xs text-parchment transition hover:border-mute"
+              className="btn-secondary h-7 rounded-full px-3 text-xs"
             >
-              {l.label} ↗
+              <span>{l.label}</span>
+              <ExternalLink className="h-3 w-3 opacity-70" />
             </a>
           ))}
         </div>
       )}
 
-      {/* --- Feed --- */}
       {feed.length === 0 ? (
-        <p className="mt-8 text-sm text-mute">
-          Nothing earned yet — sync PSN trophies, Steam achievements, or RetroAchievements from{" "}
-          <Link href="/settings" className="text-amber underline">
-            Settings
-          </Link>
-          .
-        </p>
+        <div className="gv-surface px-6 py-16 text-center">
+          <p className="font-display text-base font-semibold text-parchment">
+            No unlocked achievements or trophies synced yet
+          </p>
+          <p className="mt-1.5 text-sm text-mute">
+            Connect PlayStation, Steam, or RetroAchievements in{" "}
+            <Link href="/settings?tab=connections" className="text-amber hover:underline">
+              Settings
+            </Link>{" "}
+            to start tracking your unlocks.
+          </p>
+        </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="gv-surface divide-y divide-ink-line/70 overflow-hidden">
           {feed.map((item) => (
             <Link
               key={item.key}
               href={`/games/${item.game.id}`}
-              className="flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 transition hover:border-mute"
+              className="group flex items-center gap-3.5 px-4 py-3 transition hover:bg-ink-softer/70"
             >
               <div
-                className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded border-2 bg-ink-softer ${
+                className={`relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-lg border-2 bg-ink-softer ${
                   item.tier ? "" : "border-ink-line"
                 }`}
                 style={item.tier ? { borderColor: TROPHY_TIER_COLORS[item.tier] } : undefined}
               >
                 {item.iconUrl && (
-                  // Plain <img>: icon hosts vary per service (PSN, Steam,
-                  // RA) and aren't worth maintaining in next.config.
                   <img src={item.iconUrl} alt="" className="h-full w-full object-cover" />
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-parchment">{item.name}</p>
-                <p className="truncate text-xs text-mute">
+                <p className="truncate font-display text-sm font-medium text-parchment transition-colors group-hover:text-amber">
+                  {item.name}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-mute">
                   {item.game.title} · {item.game.platform}
                 </p>
               </div>
               <div className="flex flex-shrink-0 flex-col items-end gap-1 text-right text-xs text-mute">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${KIND_BADGE_COLOR[item.kind]}`}
-                >
-                  {item.tier ? TROPHY_TIER_LABELS[item.tier] : KIND_LABELS[item.kind]}
-                </span>
-                <span>
+                <div className="flex items-center gap-1.5">
+                  {item.rarityPct != null && (
+                    <span className="tabular-nums text-[11px] text-mute">
+                      {item.rarityPct.toFixed(1)}%
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${KIND_BADGE_COLOR[item.kind]}`}
+                  >
+                    {item.tier ? TROPHY_TIER_LABELS[item.tier] : KIND_LABELS[item.kind]}
+                  </span>
+                </div>
+                <span className="text-[11px]">
                   {item.earnedAt ? new Date(item.earnedAt).toLocaleDateString() : "Earned"}
                   {item.points != null ? ` · ${item.points} pt${item.points === 1 ? "" : "s"}` : ""}
                 </span>
@@ -246,11 +257,26 @@ export default async function AchievementsPage({
   );
 }
 
-function StatCard({ label, value }: { label: string; value: number }) {
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  accent,
+}: {
+  label: string;
+  value: number;
+  icon: React.ComponentType<{ className?: string }>;
+  accent?: boolean;
+}) {
   return (
-    <div className="rounded-card border border-ink-line bg-ink-soft px-4 py-3">
-      <p className="font-display text-xl font-bold text-parchment">{value.toLocaleString()}</p>
-      <p className="text-xs text-mute">{label}</p>
+    <div className="gv-surface px-4 py-3.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-mute">{label}</span>
+        <Icon className={`h-4 w-4 ${accent ? "text-amber" : "text-mute"}`} />
+      </div>
+      <p className="mt-1.5 font-display text-2xl font-bold tabular-nums text-parchment">
+        {value.toLocaleString()}
+      </p>
     </div>
   );
 }

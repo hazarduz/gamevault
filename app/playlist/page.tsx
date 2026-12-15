@@ -17,28 +17,29 @@ export default async function PlayListPage() {
   });
 
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold text-parchment">Play List</h1>
-      <p className="mt-1 text-sm text-mute">
-        {games.length} {games.length === 1 ? "game" : "games"} you want to get
-        round to playing — owned or not. Manage each from its own page.
-      </p>
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+          Play List
+        </h1>
+        <p className="mt-1 text-sm text-mute">
+          {games.length} {games.length === 1 ? "game" : "games"} queued up to play next.
+        </p>
+      </div>
 
       {games.length === 0 ? (
-        <div className="mt-8 rounded-card border border-dashed border-ink-line py-24 text-center">
-          <p className="font-display text-lg text-parchment">
-            Nothing on your play list yet.
-          </p>
+        <div className="gv-surface py-20 text-center">
+          <p className="font-display text-lg text-parchment">Nothing on your play list yet.</p>
           <p className="mt-2 text-sm text-mute">
-            Add games from the{" "}
-            <Link href="/picker" className="text-amber underline">
+            Queue titles from the{" "}
+            <Link href="/picker" className="text-amber hover:underline">
               Game Picker
-            </Link>
-            , or from any game&rsquo;s own page.
+            </Link>{" "}
+            or any game&rsquo;s detail page.
           </p>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:[grid-template-columns:repeat(auto-fill,minmax(200px,1fr))]">
+        <div className="gv-grid-large">
           {games.map((g) => (
             <GameCard
               key={g.id}

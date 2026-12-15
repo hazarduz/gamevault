@@ -16,6 +16,7 @@ import type { GridCandidate } from "@/lib/steamgriddb";
 interface Trophy {
   id: string;
   groupId: string;
+  groupName?: string | null;
   sortOrder: number;
   name: string;
   description: string | null;
@@ -35,6 +36,7 @@ interface Achievement {
   iconUrl: string | null;
   iconGrayUrl: string | null;
   globalPct: number | null;
+  hidden?: boolean;
   earned: boolean;
   earnedAt: string | null;
 }
@@ -84,6 +86,9 @@ interface Game {
   aggregatedRating: number | null;
   customCoverSet: boolean;
   coverImageUpdatedAt: string | null;
+  lastPlayedAt: string | null;
+  playtimeMinutes: number | null;
+  playtime2WeeksMinutes: number | null;
   valueLooseGbp: number | null;
   valueCibGbp: number | null;
   valueNewGbp: number | null;
@@ -607,8 +612,19 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   return (
     <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-[240px_1fr]">
       <div>
-        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-soft">
-          {coverSrc && <Image src={coverSrc} alt={game.title} fill className="object-cover" />}
+        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-softer">
+          {coverSrc ? (
+            <Image src={coverSrc} alt={game.title} fill className="object-cover" />
+          ) : (
+            <div className="flex h-full flex-col items-center justify-center bg-gradient-to-br from-ink-softer to-ink p-5 text-center">
+              <span className="font-display text-base font-semibold leading-snug text-parchment/85">
+                {game.title}
+              </span>
+              <span className="mt-1.5 text-xs uppercase tracking-wider text-mute">
+                {game.platform}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="mt-2 flex gap-2">
@@ -921,25 +937,39 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
       </div>
 
       <div>
-        <div className="flex items-center gap-2">
-          <h1 className="font-display text-2xl font-bold text-parchment">{game.title}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+            {game.title}
+          </h1>
           <MediaIcon platform={game.platform} format={game.format} />
           {game.wishlist && (
-            <span className="rounded-full bg-amber/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-ink">
+            <span className="rounded-full bg-amber/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
               Wishlist
             </span>
           )}
           {game.playlist && (
-            <span className="rounded-full bg-teal/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-ink">
+            <span className="rounded-full bg-teal/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
               Play List
             </span>
           )}
         </div>
-        <p className="mt-1 text-sm text-mute">
-          {game.platform}
-          {game.region && ` · ${game.region}`}
-          {game.releaseDate && ` · ${game.releaseDate.slice(0, 4)}`}
-        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-mute">
+          <span>{game.platform}</span>
+          {game.region && <span>· {game.region}</span>}
+          {game.releaseDate && <span>· {game.releaseDate.slice(0, 4)}</span>}
+          {game.playtimeMinutes != null && game.playtimeMinutes > 0 && (
+            <span className="inline-flex items-center rounded-full border border-ink-line bg-ink-soft px-2 py-0.5 text-xs font-medium text-parchment">
+              {game.playtimeMinutes < 60
+                ? `${game.playtimeMinutes}m played`
+                : `${(game.playtimeMinutes / 60).toFixed(game.playtimeMinutes < 600 ? 1 : 0)}h played`}
+            </span>
+          )}
+          {game.lastPlayedAt && (
+            <span className="text-xs text-mute">
+              · Last played {new Date(game.lastPlayedAt).toLocaleDateString()}
+            </span>
+          )}
+        </div>
 
         {game.summary && (
           <p className="mt-4 max-w-xl text-sm leading-relaxed text-parchment/90">
@@ -1251,9 +1281,16 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm text-parchment">
-                              {concealed ? "Hidden trophy" : t.name}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-sm text-parchment">
+                                {concealed ? "Hidden trophy" : t.name}
+                              </p>
+                              {t.groupId !== "default" && t.groupName && (
+                                <span className="flex-shrink-0 rounded-full bg-ink-softer px-2 py-0.5 text-[10px] font-medium text-mute">
+                                  {t.groupName}
+                                </span>
+                              )}
+                            </div>
                             {concealed ? (
                               <button
                                 type="button"
@@ -1309,8 +1346,8 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
             {!(game.steamAchievementsAppId || game.steamAppId) ? (
               <p className="mt-2 text-sm text-mute">
                 Not linked to a Steam app yet. Link it from{" "}
-                <Link href="/settings" className="text-amber underline">
-                  Settings → Steam achievements
+                <Link href="/settings?tab=steam" className="text-amber underline">
+                  Settings → Steam
                 </Link>
                 {" "}— works even for a {game.platform} game, cross-referenced to its
                 Steam release.
@@ -1339,6 +1376,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                   <div className="mt-3 space-y-1.5">
                     {game.achievements.map((a) => {
                       const icon = a.earned ? a.iconUrl : a.iconGrayUrl ?? a.iconUrl;
+                      const concealed = !!a.hidden && !a.earned && !revealedTrophies.has(a.id);
                       return (
                         <div
                           key={a.id}
@@ -1348,15 +1386,27 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                         >
                           <div className="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
                             {icon && (
-                              // Plain <img>: Steam's achievement-icon host
-                              // (akamai) isn't worth adding to next.config.
                               <img src={icon} alt="" className="h-full w-full object-cover" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm text-parchment">{a.name}</p>
-                            {a.description && (
-                              <p className="truncate text-xs text-mute">{a.description}</p>
+                            <p className="truncate text-sm text-parchment">
+                              {concealed ? "Hidden achievement" : a.name}
+                            </p>
+                            {concealed ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedTrophies((prev) => new Set(prev).add(a.id))
+                                }
+                                className="text-xs text-amber underline-offset-2 hover:underline"
+                              >
+                                Show hidden details
+                              </button>
+                            ) : (
+                              a.description && (
+                                <p className="truncate text-xs text-mute">{a.description}</p>
+                              )
                             )}
                           </div>
                           <div className="flex-shrink-0 text-right text-xs text-mute">

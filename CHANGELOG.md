@@ -3,6 +3,32 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.0.0] - 2026-12-15
+
+- **Backend rewrite & background sync engine**: Rebuilt the API layer with Zod
+  validation, unified error handling, per-provider rate limiting with `429`
+  retry backoff, and a persistent background `SyncJob` queue with live progress
+  and cancellation (no more 45-second sync timeouts). Fixed `NULLS FIRST`
+  ordering so unsynced games are always synced first.
+- **PlayStation Network upgrade (Exophase-style)**: Persistent OAuth2
+  `accessToken` / `refreshToken` caching and auto-refresh (stops hammering
+  Sony's NPSSO login endpoint), optional shared instance-wide PSN token in
+  Site Admin so users only need their public PSN Online ID, real playtime
+  tracking via `getUserPlayedGames`, DLC trophy group badges, paginated
+  >100-trophy syncing, `trophy`/`trophy2` error fallback, delta syncing, and a
+  live "Test connection" diagnostic.
+- **Steam upgrade (Steam Hunters-style)**: One-click "Sign in with Steam"
+  (OpenID 2.0), live profile & Game Details privacy diagnostics ("Test
+  connection"), playtime tracking (`playtime_forever` & `playtime_2weeks`),
+  fast delta achievement syncing, official Steam 600×900 portrait cover
+  fallback, and hidden achievement spoiler reveals.
+- **Fluid UI & Dark/Light themes**: Added Dark Obsidian and Light Alabaster
+  themes (plus System mode), a collapsible split-screen sidebar rail and mobile
+  slide-over drawer, fluid auto-fill cover grids across every browser window
+  size, a collection overview ribbon with playtime & completion progress bars,
+  "Most played (hours)" sorting, and a redesigned tabbed Settings workspace
+  replacing the legacy CSS column layout.
+
 ## [1.2.6] - 2026-12-15
 
 - New: a hidden PSN trophy now has a "Show hidden details" link — PSN

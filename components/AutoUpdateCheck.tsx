@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
 interface ReleaseChange {
   version: string;
@@ -17,21 +18,14 @@ interface CheckResult {
   mode: "docker" | "manual";
 }
 
-// Mounted once in the root layout (every page, not just Settings) so
-// "Check for updates when I open GameVault" (Settings → Updates) actually
-// does something — previously that toggle was saved but nothing ever read
-// it. Runs on every full page load (same as BreezeMail's own unthrottled
-// on-launch check — a refresh is "opening" it again), not just once per
-// browser tab: client-side navigation within the app doesn't remount this
-// component anyway, so a real re-check only happens on an actual reload.
-// Admin-only (regular users can't act on an update), and silent unless
-// there's genuinely something new: no toast, no console noise, on any
-// failure.
 export default function AutoUpdateCheck() {
+  const pathname = usePathname();
+  const isAuthPage = pathname === "/login" || pathname.startsWith("/invite/");
   const [result, setResult] = useState<CheckResult | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
+    if (isAuthPage) return;
     let cancelled = false;
     (async () => {
       try {
@@ -51,7 +45,7 @@ export default function AutoUpdateCheck() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isAuthPage]);
 
   if (!result?.latest || dismissed) return null;
 

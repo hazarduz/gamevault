@@ -1,11 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Search, X } from "lucide-react";
 
-// Icon-only by default — expands into a text field on click (or stays
-// expanded if a search is already active) rather than taking up a
-// permanent row of its own. A real <form> GET to "/", so it works without
-// JS too; only the open/closed animation is client-side.
 export default function SearchBox({
   initialQuery,
   keep,
@@ -13,71 +11,56 @@ export default function SearchBox({
   initialQuery: string;
   keep: Record<string, string>;
 }) {
-  const [open, setOpen] = useState(!!initialQuery);
+  const router = useRouter();
+  const [value, setValue] = useState(initialQuery);
   const inputRef = useRef<HTMLInputElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    if (open) inputRef.current?.focus();
-  }, [open]);
+  function submit(nextQuery: string) {
+    const params = new URLSearchParams(keep);
+    const trimmed = nextQuery.trim();
+    if (trimmed) params.set("q", trimmed);
+    else params.delete("q");
+    const qs = params.toString();
+    router.push(qs ? `/?${qs}` : "/");
+  }
 
   return (
-    <form ref={formRef} action="/" className="flex items-center">
+    <form
+      action="/"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit(value);
+      }}
+      className="relative flex min-w-0 flex-1 items-center sm:max-w-xs"
+    >
       {Object.entries(keep).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
+      <Search className="pointer-events-none absolute left-3 h-4 w-4 text-mute" />
       <input
         ref={inputRef}
         type="text"
         name="q"
-        defaultValue={initialQuery}
-        placeholder="Search your collection…"
-        onBlur={(e) => {
-          if (!e.target.value) setOpen(false);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.currentTarget.value = "";
-            setOpen(false);
-            e.currentTarget.blur();
-          }
-        }}
-        className={`field h-9 py-0 transition-all duration-300 ease-out ${
-          open
-            ? "mr-2 w-48 px-3 opacity-100 sm:w-64"
-            : "pointer-events-none mr-0 w-0 border-0 px-0 opacity-0"
-        }`}
-      />
-      {/* Always type="button" — toggling it to "submit" on the same click
-          that opens the box was the bug: React applying that DOM change
-          synchronously mid-click let the browser treat that very click as
-          a submit too, instantly posting the (empty) form and collapsing
-          the box right back. Pressing Enter in the field still submits
-          normally (a lone text field does that natively); a second click
-          on the icon while already open submits explicitly instead. */}
-      <button
-        type="button"
-        onClick={() => {
-          if (!open) setOpen(true);
-          else formRef.current?.requestSubmit();
-        }}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Search collection…"
         aria-label="Search your collection"
-        className="btn-secondary flex h-9 w-9 flex-shrink-0 items-center justify-center p-0"
-      >
-        <svg
-          viewBox="0 0 20 20"
-          className="h-4 w-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
+        className="field h-9 pl-9 pr-8 text-sm"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => {
+            setValue("");
+            submit("");
+            inputRef.current?.focus();
+          }}
+          aria-label="Clear search"
+          className="absolute right-2 rounded p-0.5 text-mute transition hover:text-parchment"
         >
-          <circle cx="9" cy="9" r="6" />
-          <path d="m17 17-4.35-4.35" />
-        </svg>
-      </button>
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
     </form>
   );
 }

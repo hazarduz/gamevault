@@ -1,16 +1,8 @@
 "use client";
 
-// Steam achievements, embedded in the Settings page next to Steam
-// library import (shares the same Steam ID field — this component
-// doesn't duplicate it). Two independent actions:
-//  - "Find Steam matches" searches Steam's app list for every collection
-//    game that isn't linked yet, on any platform — this is how a PS4/PS5
-//    game gets cross-referenced to its Steam release.
-//  - "Sync achievements" refreshes every already-linked game, and
-//    auto-links (no search needed) anything pulled in via Steam library
-//    import.
-
 import { useState } from "react";
+import { Search, RefreshCw } from "lucide-react";
+import { useSync } from "@/components/SyncProvider";
 
 interface SteamAppMatch {
   appid: number;
@@ -37,6 +29,7 @@ export default function SteamAchievements({
   hasSteamId: boolean;
   available: boolean;
 }) {
+  const { startSync, activeJob } = useSync();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [scan, setScan] = useState<ScanResult | null>(null);
@@ -61,10 +54,10 @@ export default function SteamAchievements({
       setChoices(seeded);
       setMsg(
         result.proposals.length === 0
-          ? "No Steam matches found for anything unlinked."
-          : `Found possible matches for ${result.proposals.length} game${
+          ? "No unlinked cross-platform Steam matches found."
+          : `Found possible Steam matches for ${result.proposals.length} game${
               result.proposals.length === 1 ? "" : "s"
-            }. Review below, then Link & sync.`
+            }.`
       );
     } catch (e: any) {
       setMsg(e.message);
@@ -96,7 +89,7 @@ export default function SteamAchievements({
       setChoices({});
       setMsg(
         `Linked and synced ${data.linked} game${data.linked === 1 ? "" : "s"}` +
-          (data.errors?.length ? `. ${data.errors.length} failed — try those again later.` : ".")
+          (data.errors?.length ? ` · ${data.errors.length} failed.` : ".")
       );
     } catch (e: any) {
       setMsg(e.message);
@@ -106,47 +99,23 @@ export default function SteamAchievements({
   }
 
   async function syncAll() {
-    setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/steam/achievements/sync-all", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
-      setMsg(
-        data.synced === 0 && data.remaining === 0
-          ? "No games to sync yet — link some above, or import from your Steam library first."
-          : `Synced ${data.synced} game${data.synced === 1 ? "" : "s"}` +
-              (data.remaining ? `. ${data.remaining} left — press again to continue.` : ".") +
-              (data.errors?.length ? ` ${data.errors.length} failed.` : "")
-      );
+      await startSync({ kind: "steam", force: false });
     } catch (e: any) {
       setMsg(e.message);
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
-    <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-      <h2 className="font-display text-lg font-bold text-parchment">Steam achievements</h2>
+    <section className="gv-surface p-5 sm:p-6">
+      <h2 className="font-display text-lg font-bold text-parchment">
+        Cross-Platform Steam Achievements
+      </h2>
       <p className="mt-1 text-sm text-mute">
-        Achievement lists come straight from Steam and don&rsquo;t need play
-        history, so this works for any game — including a PS4/PS5 game,
-        cross-linked to its Steam release, as a reference list. Your own
-        progress only shows if this Steam account has actually played it
-        there.
+        Match non-Steam console games in your collection to their Steam release to pull reference
+        achievement lists and global rarity percentages. Games imported directly from Steam link automatically.
       </p>
-      {!available && (
-        <p className="mt-2 text-xs text-amber">
-          Needs Steam import enabled and a Steam Web API key — see Steam import
-          below.
-        </p>
-      )}
-      {available && !hasSteamId && (
-        <p className="mt-2 text-xs text-amber">
-          Set your Steam ID above in Steam library import first.
-        </p>
-      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
@@ -155,56 +124,62 @@ export default function SteamAchievements({
           disabled={busy || !canRun}
           className="btn-secondary text-xs"
         >
-          {busy ? "Working…" : "Find Steam matches"}
+          <Search className="h-3.5 w-3.5" />
+          {busy ? "Searching Steam catalog…" : "Find cross-platform matches"}
         </button>
         <button
           type="button"
           onClick={syncAll}
-          disabled={busy || !canRun}
+          disabled={!!activeJob || !canRun}
           className="btn-secondary text-xs"
         >
-          {busy ? "Working…" : "Sync achievements"}
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${activeJob?.kind === "steam" ? "animate-spin text-amber" : ""}`}
+          />
+          Sync all Steam achievements
         </button>
-        {msg && <span className="text-xs text-amber">{msg}</span>}
       </div>
 
+      {msg && <p className="mt-3 text-xs text-amber">{msg}</p>}
+
       {scan && scan.proposals.length > 0 && (
-        <div className="mt-4 space-y-2">
+        <div className="mt-4 space-y-2 border-t border-ink-line pt-4">
           {scan.autoLinkable > 0 && (
             <p className="text-xs text-mute">
-              {scan.autoLinkable} Steam-imported game{scan.autoLinkable === 1 ? "" : "s"} will
-              link automatically when you press &ldquo;Sync achievements&rdquo; — no
-              search needed.
+              {scan.autoLinkable} Steam-imported game{scan.autoLinkable === 1 ? "" : "s"} will sync
+              automatically when you run Sync.
             </p>
           )}
-          {scan.proposals.map((p) => (
-            <div
-              key={p.gameId}
-              className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_1fr] sm:items-center sm:gap-3"
-            >
-              <span className="text-sm text-parchment">
-                {p.title}
-                <span className="text-xs text-mute"> · {p.platform}</span>
-              </span>
-              <select
-                className="field"
-                value={choices[p.gameId] ?? ""}
-                onChange={(e) =>
-                  setChoices((c) => ({
-                    ...c,
-                    [p.gameId]: e.target.value ? Number(e.target.value) : "",
-                  }))
-                }
+          <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+            {scan.proposals.map((p) => (
+              <div
+                key={p.gameId}
+                className="grid grid-cols-1 gap-1.5 rounded-lg border border-ink-line/70 bg-ink-softer/40 p-2.5 sm:grid-cols-[1fr_1fr] sm:items-center sm:gap-3"
               >
-                <option value="">— skip —</option>
-                {p.matches.map((m) => (
-                  <option key={m.appid} value={m.appid}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ))}
+                <span className="truncate text-sm text-parchment">
+                  {p.title}
+                  <span className="text-xs text-mute"> · {p.platform}</span>
+                </span>
+                <select
+                  className="field text-xs"
+                  value={choices[p.gameId] ?? ""}
+                  onChange={(e) =>
+                    setChoices((c) => ({
+                      ...c,
+                      [p.gameId]: e.target.value ? Number(e.target.value) : "",
+                    }))
+                  }
+                >
+                  <option value="">— Skip —</option>
+                  {p.matches.map((m) => (
+                    <option key={m.appid} value={m.appid}>
+                      {m.name} ({m.appid})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
           <div className="pt-2">
             <button type="button" onClick={applyMatches} disabled={busy} className="btn-primary text-xs">
               Link &amp; sync selected

@@ -1,15 +1,8 @@
 "use client";
 
-// RetroAchievements sync, its own section in Settings (unlike Steam
-// achievements, this doesn't share credentials with anything else — the
-// username + Web API key here are RA-specific). Two independent actions:
-//  - "Find RetroAchievements matches" resolves each unlinked game's
-//    platform to an RA console and searches that console's game list —
-//    only platforms RA actually covers (classic/retro consoles) turn up
-//    anything; modern platforms are silently skipped.
-//  - "Sync achievements" refreshes every already-linked game.
-
 import { useState } from "react";
+import { Search, RefreshCw, ExternalLink } from "lucide-react";
+import { useSync } from "@/components/SyncProvider";
 
 interface RaMatch {
   id: number;
@@ -45,6 +38,7 @@ export default function RetroAchievements({
   onSaveUsername: (v: string) => void;
   onSaveApiKey: (v: string) => void;
 }) {
+  const { startSync, activeJob } = useSync();
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -70,10 +64,10 @@ export default function RetroAchievements({
       setChoices(seeded);
       setMsg(
         result.proposals.length === 0
-          ? "No RetroAchievements matches found for anything unlinked."
+          ? "No RetroAchievements matches found for unlinked classic titles."
           : `Found possible matches for ${result.proposals.length} game${
               result.proposals.length === 1 ? "" : "s"
-            }. Review below, then Link & sync.`
+            }.`
       );
     } catch (e: any) {
       setMsg(e.message);
@@ -105,7 +99,7 @@ export default function RetroAchievements({
       setChoices({});
       setMsg(
         `Linked and synced ${data.linked} game${data.linked === 1 ? "" : "s"}` +
-          (data.errors?.length ? `. ${data.errors.length} failed — try those again later.` : ".")
+          (data.errors?.length ? ` · ${data.errors.length} failed.` : ".")
       );
     } catch (e: any) {
       setMsg(e.message);
@@ -115,51 +109,55 @@ export default function RetroAchievements({
   }
 
   async function syncAll() {
-    setBusy(true);
     setMsg(null);
     try {
-      const res = await fetch("/api/retroachievements/sync-all", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Sync failed.");
-      setMsg(
-        data.synced === 0 && data.remaining === 0
-          ? "No games to sync yet — link some above first."
-          : `Synced ${data.synced} game${data.synced === 1 ? "" : "s"}` +
-              (data.remaining ? `. ${data.remaining} left — press again to continue.` : ".") +
-              (data.errors?.length ? ` ${data.errors.length} failed.` : "")
-      );
+      await startSync({ kind: "retroachievements", force: true });
     } catch (e: any) {
       setMsg(e.message);
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
-    <section className="rounded-card border border-ink-line bg-ink-soft p-5">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-lg font-bold text-parchment">RetroAchievements</h2>
-        <Toggle checked={enabled} onChange={onToggle} />
+    <section className="gv-surface p-5 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold text-parchment">RetroAchievements</h2>
+          <p className="mt-1 text-sm text-mute">
+            Track classic console achievements (SNES, NES, PS1, PS2, GBA, Dreamcast, and more).
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label="Enable RetroAchievements"
+          onClick={() => onToggle(!enabled)}
+          className={`h-6 w-11 flex-shrink-0 rounded-full transition ${
+            enabled ? "bg-amber" : "bg-ink-line"
+          }`}
+        >
+          <span
+            className={`block h-5 w-5 translate-x-0.5 rounded-full bg-white shadow transition ${
+              enabled ? "translate-x-[22px]" : ""
+            }`}
+          />
+        </button>
       </div>
-      <p className="mt-1 text-sm text-mute">
-        Covers classic/retro consoles — SNES, NES, PS1, Game Boy, and dozens
-        more. Games on platforms RetroAchievements doesn&rsquo;t track (most
-        modern ones) are simply skipped.
-      </p>
+
       <p className="mt-2 text-xs text-mute">
-        Web API key: sign in at retroachievements.org, then open{" "}
+        Get your personal Web API key from{" "}
         <a
-          className="text-amber underline"
+          className="inline-flex items-center gap-0.5 text-amber hover:underline"
           href="https://retroachievements.org/settings"
           target="_blank"
           rel="noopener noreferrer"
         >
-          retroachievements.org/settings
-        </a>{" "}
-        and copy your key from the Keys tab.
+          retroachievements.org/settings <ExternalLink className="h-3 w-3" />
+        </a>
+        .
       </p>
 
-      <div className="mt-4 grid grid-cols-2 gap-4">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label className="label">RA Username</label>
           <input
@@ -170,7 +168,7 @@ export default function RetroAchievements({
         </div>
         <div>
           <label className="label">
-            Web API key {hasApiKey && <span className="text-xs text-mute">(currently set)</span>}
+            Web API key {hasApiKey && <span className="text-mute">(saved)</span>}
           </label>
           <input
             type="password"
@@ -195,32 +193,39 @@ export default function RetroAchievements({
           disabled={busy || !canRun}
           className="btn-secondary text-xs"
         >
-          {busy ? "Working…" : "Find RetroAchievements matches"}
+          <Search className="h-3.5 w-3.5" />
+          {busy ? "Searching…" : "Find matches"}
         </button>
         <button
           type="button"
           onClick={syncAll}
-          disabled={busy || !canRun}
+          disabled={!!activeJob || !canRun}
           className="btn-secondary text-xs"
         >
-          {busy ? "Working…" : "Sync achievements"}
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${
+              activeJob?.kind === "retroachievements" ? "animate-spin text-amber" : ""
+            }`}
+          />
+          Sync achievements
         </button>
-        {msg && <span className="text-xs text-amber">{msg}</span>}
       </div>
 
+      {msg && <p className="mt-3 text-xs text-amber">{msg}</p>}
+
       {scan && scan.proposals.length > 0 && (
-        <div className="mt-4 space-y-2">
+        <div className="mt-4 space-y-2 border-t border-ink-line pt-4">
           {scan.proposals.map((p) => (
             <div
               key={p.gameId}
-              className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_1fr] sm:items-center sm:gap-3"
+              className="grid grid-cols-1 gap-1.5 rounded-lg border border-ink-line/70 bg-ink-softer/40 p-2.5 sm:grid-cols-[1fr_1fr] sm:items-center sm:gap-3"
             >
-              <span className="text-sm text-parchment">
+              <span className="truncate text-sm text-parchment">
                 {p.title}
                 <span className="text-xs text-mute"> · {p.platform}</span>
               </span>
               <select
-                className="field"
+                className="field text-xs"
                 value={choices[p.gameId] ?? ""}
                 onChange={(e) =>
                   setChoices((c) => ({
@@ -229,7 +234,7 @@ export default function RetroAchievements({
                   }))
                 }
               >
-                <option value="">— skip —</option>
+                <option value="">— Skip —</option>
                 {p.matches.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.title}
@@ -246,23 +251,5 @@ export default function RetroAchievements({
         </div>
       )}
     </section>
-  );
-}
-
-// Mirrors the unexported Toggle in app/settings/page.tsx — kept local
-// since that one isn't shared, and this is the only other place needing it.
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!checked)}
-      className={`h-6 w-11 rounded-full transition ${checked ? "bg-amber" : "bg-ink-line"}`}
-    >
-      <span
-        className={`block h-5 w-5 translate-x-0.5 rounded-full bg-ink transition ${
-          checked ? "translate-x-[22px] bg-ink" : ""
-        }`}
-      />
-    </button>
   );
 }

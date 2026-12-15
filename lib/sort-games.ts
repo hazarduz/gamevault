@@ -1,12 +1,11 @@
 import type { Game } from "@prisma/client";
 
-// Shared by the server home page (app/page.tsx) and the client
-// SortSelect control. Keep this a plain module — no "use client" — so
-// the server can call the helpers directly instead of getting a
-// client-reference proxy.
+// Shared by the server home page and the client SortSelect control.
+// Plain module (no "use client") so both server and client can import it.
 
 export const SORT_OPTIONS = [
   { value: "played-desc", label: "Recently played" },
+  { value: "playtime-desc", label: "Most played (hours)" },
   { value: "name", label: "Name (A–Z)" },
   { value: "name-desc", label: "Name (Z–A)" },
   { value: "score-desc", label: "IGDB score (high → low)" },
@@ -33,20 +32,34 @@ export function isSortValue(v: string | undefined | null): v is SortValue {
   return !!v && SORT_OPTIONS.some((o) => o.value === v);
 }
 
-// CIB → Loose → New, matching how the collection total and GameCard pick
-// a value. Returns null when the game has no value at all.
-export function currentValue(g: Game): number | null {
+// CIB -> Loose -> New, matching how the collection total and GameCard pick a value.
+export function currentValue(g: Pick<Game, "valueCibGbp" | "valueLooseGbp" | "valueNewGbp">): number | null {
   const v = g.valueCibGbp ?? g.valueLooseGbp ?? g.valueNewGbp;
   return v == null ? null : Number(v);
 }
 
-export function sortGames(games: Game[], sort: SortValue): Game[] {
-  const byName = (a: Game, b: Game) =>
+type SortableGame = Pick<
+  Game,
+  | "title"
+  | "lastPlayedAt"
+  | "playtimeMinutes"
+  | "aggregatedRating"
+  | "valueCibGbp"
+  | "valueLooseGbp"
+  | "valueNewGbp"
+  | "dateAdded"
+  | "releaseDate"
+  | "personalRating"
+  | "playStatus"
+>;
+
+export function sortGames<T extends SortableGame>(games: T[], sort: SortValue): T[] {
+  const byName = (a: T, b: T) =>
     a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
 
   // Highest first, missing values pushed to the end, ties broken by title.
   const desc =
-    (get: (g: Game) => number | null) => (a: Game, b: Game) => {
+    (get: (g: T) => number | null) => (a: T, b: T) => {
       const av = get(a);
       const bv = get(b);
       if (av == null && bv == null) return byName(a, b);
@@ -59,6 +72,8 @@ export function sortGames(games: Game[], sort: SortValue): Game[] {
   switch (sort) {
     case "played-desc":
       return sorted.sort(desc((g) => g.lastPlayedAt?.getTime() ?? null));
+    case "playtime-desc":
+      return sorted.sort(desc((g) => (g.playtimeMinutes && g.playtimeMinutes > 0 ? g.playtimeMinutes : null)));
     case "name-desc":
       return sorted.sort((a, b) => byName(b, a));
     case "score-desc":

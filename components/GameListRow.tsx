@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { Check, Clock, Trophy } from "lucide-react";
+import { formatPlaytimeCompact } from "@/components/GameCard";
 
 export interface GameListRowProps {
   id: string;
@@ -11,6 +13,7 @@ export interface GameListRowProps {
   valueCibGbp: number | null;
   valueLooseGbp: number | null;
   format: string;
+  playtimeMinutes?: number | null;
   trophies: { earned: number; total: number } | null;
   hltbMainHours: number | null;
   hltbCompletionistHours: number | null;
@@ -19,11 +22,6 @@ export interface GameListRowProps {
   onToggleSelect: (shiftKey: boolean) => void;
 }
 
-// The list-view row: cover thumbnail, then title / platform / value /
-// trophy or achievement count / HLTB stats as fixed-ish columns. Mirrors
-// GameCard's selection behaviour (checkbox, shift-click range, click-to-
-// toggle while anything is selected) but as a persistent checkbox rather
-// than a hover reveal — there's no room for that trick on a thin row.
 export default function GameListRow({
   id,
   title,
@@ -32,6 +30,7 @@ export default function GameListRow({
   valueCibGbp,
   valueLooseGbp,
   format,
+  playtimeMinutes = null,
   trophies,
   hltbMainHours,
   hltbCompletionistHours,
@@ -41,6 +40,11 @@ export default function GameListRow({
 }: GameListRowProps) {
   const value = format === "Digital" ? null : valueCibGbp ?? valueLooseGbp;
   const hasHltb = hltbMainHours != null || hltbCompletionistHours != null;
+  const playtime = formatPlaytimeCompact(playtimeMinutes);
+  const pct =
+    trophies && trophies.total > 0
+      ? Math.min(100, Math.round((trophies.earned / trophies.total) * 100))
+      : null;
 
   return (
     <Link
@@ -51,7 +55,7 @@ export default function GameListRow({
           onToggleSelect(e.shiftKey);
         }
       }}
-      className={`flex select-none items-center gap-3 px-3 py-2 transition hover:bg-ink-softer ${
+      className={`group flex select-none items-center gap-3 px-3.5 py-2.5 transition duration-150 hover:bg-ink-softer/70 ${
         selected ? "bg-amber/10" : ""
       }`}
     >
@@ -71,37 +75,77 @@ export default function GameListRow({
             onToggleSelect(e.shiftKey);
           }
         }}
-        className={`flex h-5 w-5 flex-shrink-0 cursor-pointer items-center justify-center rounded border text-[10px] font-bold transition ${
+        className={`flex h-5 w-5 flex-shrink-0 cursor-pointer items-center justify-center rounded border transition ${
           selected
-            ? "border-amber bg-amber text-ink"
-            : "border-ink-line bg-ink-soft text-transparent hover:text-mute"
+            ? "border-amber bg-amber text-black"
+            : "border-ink-line bg-ink-softer text-transparent hover:border-mute hover:text-mute"
         }`}
       >
-        ✓
+        <Check className="h-3 w-3 stroke-[3]" />
       </span>
 
-      <div className="relative h-12 w-9 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+      <div className="relative h-12 w-9 flex-shrink-0 overflow-hidden rounded-md bg-ink-softer ring-1 ring-ink-line/60">
         {coverUrl && (
           <Image src={coverUrl} alt="" fill sizes="36px" className="object-cover" />
         )}
       </div>
 
-      <p className="min-w-0 flex-1 truncate text-sm text-parchment">{title}</p>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-display text-sm font-medium text-parchment transition-colors group-hover:text-amber">
+          {title}
+        </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-mute">
+          <span>{platform}</span>
+          <span className="opacity-40">·</span>
+          <span>{format}</span>
+          {playtime && (
+            <span className="inline-flex items-center gap-1 sm:hidden">
+              <span className="opacity-40">·</span>
+              <Clock className="h-3 w-3" />
+              {playtime}
+            </span>
+          )}
+        </div>
+      </div>
 
-      <p className="hidden w-28 flex-shrink-0 truncate text-xs text-mute sm:block">
-        {platform}
-      </p>
+      {playtime && (
+        <span
+          className="hidden w-16 flex-shrink-0 items-center justify-end gap-1 tabular-nums text-xs text-mute sm:inline-flex"
+          title="Total playtime"
+        >
+          <Clock className="h-3.5 w-3.5 opacity-70" />
+          {playtime}
+        </span>
+      )}
 
-      <p className="w-16 flex-shrink-0 text-right font-display text-sm font-bold text-amber">
+      {trophies && (
+        <div
+          className="hidden w-28 flex-shrink-0 flex-col items-end gap-1 sm:flex"
+          title={`${trophies.earned} of ${trophies.total} earned (${pct ?? 0}%)`}
+        >
+          <span
+            className={`inline-flex items-center gap-1 tabular-nums text-xs ${
+              pct === 100 ? "font-semibold text-amber" : "text-mute"
+            }`}
+          >
+            <Trophy className="h-3 w-3" />
+            {trophies.earned}/{trophies.total}
+          </span>
+          <div className="h-1 w-20 overflow-hidden rounded-full bg-ink-softer">
+            <div
+              className={`h-full rounded-full ${pct === 100 ? "bg-amber" : "bg-teal"}`}
+              style={{ width: `${pct ?? 0}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      <span className="w-16 flex-shrink-0 text-right font-display text-sm font-bold tabular-nums text-amber">
         {value !== null ? `£${value.toFixed(2)}` : ""}
-      </p>
+      </span>
 
-      <p className="w-16 flex-shrink-0 text-right text-xs text-mute">
-        {trophies ? `${trophies.earned}/${trophies.total}` : ""}
-      </p>
-
-      <p
-        className="hidden w-24 flex-shrink-0 text-right text-xs text-mute md:block"
+      <span
+        className="hidden w-24 flex-shrink-0 text-right tabular-nums text-xs text-mute lg:block"
         title={hasHltb ? "Main story / Completionist (HowLongToBeat)" : undefined}
       >
         {hasHltb
@@ -112,7 +156,7 @@ export default function GameListRow({
               .filter(Boolean)
               .join(" / ")
           : ""}
-      </p>
+      </span>
     </Link>
   );
 }
