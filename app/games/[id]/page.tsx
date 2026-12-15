@@ -150,6 +150,11 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   const [gridResults, setGridResults] = useState<GridCandidate[] | null>(null);
   const [gridApplyingId, setGridApplyingId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  // Trophy ids whose hidden name/description the user has chosen to peek
+  // at early — PSN still sends the real data for a hidden trophy, this
+  // app just redacts it in the UI by default; purely a client-side
+  // reveal, nothing to persist.
+  const [revealedTrophies, setRevealedTrophies] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -1219,50 +1224,65 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                   </p>
                 ) : (
                   <div className="mt-3 space-y-1.5">
-                    {game.trophies.map((t) => (
-                      <div
-                        key={t.id}
-                        className={`flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 ${
-                          t.earned ? "" : "opacity-50"
-                        }`}
-                      >
+                    {game.trophies.map((t) => {
+                      const concealed = t.hidden && !t.earned && !revealedTrophies.has(t.id);
+                      return (
                         <div
-                          className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded border-2 bg-ink-softer ${
-                            t.earned ? "" : "border-ink-line"
+                          key={t.id}
+                          className={`flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 ${
+                            t.earned ? "" : "opacity-50"
                           }`}
-                          style={t.earned ? { borderColor: TROPHY_TIER_COLORS[t.type] } : undefined}
-                          title={TROPHY_TIER_LABELS[t.type]}
                         >
-                          {t.iconUrl && (
-                            // Plain <img>: PSN's trophy-icon hosts vary and
-                            // aren't worth maintaining in next.config.
-                            <img
-                              src={t.iconUrl}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          )}
+                          <div
+                            className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded border-2 bg-ink-softer ${
+                              t.earned ? "" : "border-ink-line"
+                            }`}
+                            style={t.earned ? { borderColor: TROPHY_TIER_COLORS[t.type] } : undefined}
+                            title={TROPHY_TIER_LABELS[t.type]}
+                          >
+                            {t.iconUrl && (
+                              // Plain <img>: PSN's trophy-icon hosts vary and
+                              // aren't worth maintaining in next.config.
+                              <img
+                                src={t.iconUrl}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm text-parchment">
+                              {concealed ? "Hidden trophy" : t.name}
+                            </p>
+                            {concealed ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedTrophies((prev) => new Set(prev).add(t.id))
+                                }
+                                className="text-xs text-amber underline-offset-2 hover:underline"
+                              >
+                                Show hidden details
+                              </button>
+                            ) : (
+                              t.description && (
+                                <p className="truncate text-xs text-mute">{t.description}</p>
+                              )
+                            )}
+                          </div>
+                          <div className="flex-shrink-0 text-right text-xs text-mute">
+                            <p>
+                              {t.earned
+                                ? t.earnedAt
+                                  ? new Date(t.earnedAt).toLocaleDateString()
+                                  : "Earned"
+                                : "Locked"}
+                            </p>
+                            {t.rarityPct != null && <p className="mt-0.5">{t.rarityPct.toFixed(1)}%</p>}
+                          </div>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm text-parchment">
-                            {t.hidden && !t.earned ? "Hidden trophy" : t.name}
-                          </p>
-                          {t.description && !(t.hidden && !t.earned) && (
-                            <p className="truncate text-xs text-mute">{t.description}</p>
-                          )}
-                        </div>
-                        <div className="flex-shrink-0 text-right text-xs text-mute">
-                          <p>
-                            {t.earned
-                              ? t.earnedAt
-                                ? new Date(t.earnedAt).toLocaleDateString()
-                                : "Earned"
-                              : "Locked"}
-                          </p>
-                          {t.rarityPct != null && <p className="mt-0.5">{t.rarityPct.toFixed(1)}%</p>}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </>

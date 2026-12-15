@@ -3,6 +3,12 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.6] - 2026-12-15
+
+- New: a hidden PSN trophy now has a "Show hidden details" link — PSN
+  already sends its real name and description, GameVault just redacted
+  them in the UI; this reveals them on request instead of only at earn.
+
 ## [1.2.5] - 2026-12-15
 
 - Fixed the search icon submitting (and collapsing itself right back) the
