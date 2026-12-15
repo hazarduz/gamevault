@@ -9,6 +9,36 @@ import { getUserPrefs } from "@/lib/prefs";
 import { getSettings, getSteamApiKey } from "@/lib/settings";
 
 const DEFAULT_BUDGET_MS = 45_000;
+// How many games' worth of external API calls (Steam/PSN/RA) run at once.
+// These syncs were fully sequential — one game's round-trips had to finish
+// before the next one's started — which is most of why "Refresh this page"
+// and "Sync now" felt slow on anything more than a handful of games. Each
+// service tolerates this level of parallelism fine for one account's own
+// key/token; this isn't hammering a shared resource.
+const SYNC_CONCURRENCY = 6;
+
+// Runs `worker` over `items` with at most `limit` in flight at once,
+// stopping (without starting new work) once `shouldStop()` returns true —
+// used to respect the time budget without overshooting it mid-batch.
+async function runWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  shouldStop: () => boolean,
+  worker: (item: T) => Promise<void>
+): Promise<number> {
+  let index = 0;
+  let processed = 0;
+  async function lane() {
+    while (index < items.length) {
+      if (shouldStop()) return;
+      const item = items[index++];
+      processed++;
+      await worker(item);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return processed;
+}
 
 export interface SyncGamesResult {
   synced: number;
@@ -69,16 +99,27 @@ export async function syncGamesAchievements(
   const raCreds = { raEnabled: prefs.raEnabled, raUsername: prefs.raUsername, raApiKey: prefs.raApiKey };
 
   // Resolved once up front and reused — only if the set actually has a
-  // Steam-linked game in it.
+  // Steam-linked game in it. Also pulls GetOwnedGames once for the whole
+  // batch (not per game) so "Recently played" gets refreshed here too —
+  // previously only "Sync now" did this (via pullNewlyPlayedGames below);
+  // "Refresh this page" and the multi-select sync action went straight to
+  // achievement/trophy syncing and never touched lastPlayedAt for Steam
+  // games at all, which is why playtime since a game's last achievement
+  // sync never showed up through those buttons.
   let steamId64: string | null = null;
   let steamIdError: string | null = null;
+  let steamLastPlayed: Map<number, number> | null = null;
   if (linked.some((g) => g.steamAchievementsAppId || g.steamAppId)) {
     if (!steamApiKey || !prefs.steamId) {
       steamIdError = "No Steam Web API key or Steam ID set in Settings.";
     } else {
       try {
-        const { resolveSteamId } = await import("@/lib/steam");
+        const { resolveSteamId, getOwnedGames } = await import("@/lib/steam");
         steamId64 = await resolveSteamId(prefs.steamId, steamApiKey);
+        const owned = await getOwnedGames(steamId64, steamApiKey);
+        steamLastPlayed = new Map(
+          owned.filter((g) => g.lastPlayed).map((g) => [g.appId, g.lastPlayed as number])
+        );
       } catch (e: any) {
         steamIdError = e?.message || String(e);
       }
@@ -90,58 +131,68 @@ export async function syncGamesAchievements(
   const { applyRaSync } = await import("@/lib/retroachievements");
 
   let synced = 0;
-  let processed = 0;
   const errors: { title: string; message: string }[] = [];
 
-  for (const g of linked) {
-    if (Date.now() - started > budgetMs) break;
-    processed++;
-    let anySucceeded = false;
+  const processed = await runWithConcurrency(
+    linked,
+    SYNC_CONCURRENCY,
+    () => Date.now() - started > budgetMs,
+    async (g) => {
+      let anySucceeded = false;
 
-    if (g.psnNpCommunicationId) {
-      try {
-        await applyTrophySync(
-          psnCreds,
-          g.id,
-          g.psnNpCommunicationId,
-          (g.psnNpServiceName as "trophy" | "trophy2" | null) ?? "trophy",
-          g.title
-        );
-        anySucceeded = true;
-      } catch (e: any) {
-        errors.push({ title: g.title, message: `PSN: ${e?.message || e}` });
-      }
-    }
-
-    if (g.steamAchievementsAppId || g.steamAppId) {
-      if (steamId64 && steamApiKey) {
+      if (g.psnNpCommunicationId) {
         try {
-          await applyAchievementSync(
+          await applyTrophySync(
+            psnCreds,
             g.id,
-            (g.steamAchievementsAppId ?? g.steamAppId) as number,
-            steamId64,
-            steamApiKey
+            g.psnNpCommunicationId,
+            (g.psnNpServiceName as "trophy" | "trophy2" | null) ?? "trophy",
+            g.title
           );
           anySucceeded = true;
         } catch (e: any) {
-          errors.push({ title: g.title, message: `Steam: ${e?.message || e}` });
+          errors.push({ title: g.title, message: `PSN: ${e?.message || e}` });
         }
-      } else {
-        errors.push({ title: g.title, message: `Steam: ${steamIdError ?? "Not configured."}` });
       }
-    }
 
-    if (g.raGameId) {
-      try {
-        await applyRaSync(g.id, g.raGameId, raCreds);
-        anySucceeded = true;
-      } catch (e: any) {
-        errors.push({ title: g.title, message: `RetroAchievements: ${e?.message || e}` });
+      if (g.steamAchievementsAppId || g.steamAppId) {
+        if (steamId64 && steamApiKey) {
+          try {
+            await applyAchievementSync(
+              g.id,
+              (g.steamAchievementsAppId ?? g.steamAppId) as number,
+              steamId64,
+              steamApiKey
+            );
+            anySucceeded = true;
+          } catch (e: any) {
+            errors.push({ title: g.title, message: `Steam: ${e?.message || e}` });
+          }
+          if (g.steamAppId && steamLastPlayed?.has(g.steamAppId)) {
+            await prisma.game
+              .update({
+                where: { id: g.id },
+                data: { lastPlayedAt: new Date(steamLastPlayed.get(g.steamAppId)! * 1000) },
+              })
+              .catch(() => {});
+          }
+        } else {
+          errors.push({ title: g.title, message: `Steam: ${steamIdError ?? "Not configured."}` });
+        }
       }
-    }
 
-    if (anySucceeded) synced++;
-  }
+      if (g.raGameId) {
+        try {
+          await applyRaSync(g.id, g.raGameId, raCreds);
+          anySucceeded = true;
+        } catch (e: any) {
+          errors.push({ title: g.title, message: `RetroAchievements: ${e?.message || e}` });
+        }
+      }
+
+      if (anySucceeded) synced++;
+    }
+  );
 
   return { synced, skipped, remaining: linked.length - processed, errors };
 }

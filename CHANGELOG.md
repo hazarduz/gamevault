@@ -3,6 +3,19 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.4] - 2026-12-15
+
+- Fixed "Recently played" not updating from "Refresh this page" or the
+  multi-select "Sync achievements/trophies" action: only "Sync now" ever
+  refreshed a Steam game's last-played time, since that logic lived only
+  in its new-games-pull step. All three now refresh it for any Steam game
+  they touch.
+- "Refresh this page", "Sync now" and the multi-select sync action all
+  sync several games at once now instead of one at a time — a batch of
+  48 games used to mean 48 sequential rounds of PSN/Steam/RetroAchievements
+  API calls; now up to 6 run in parallel, so a full page refresh finishes
+  several times faster.
+
 ## [1.2.3] - 2026-12-11
 
 - Fixed auto-update-check really this time: it only ever checked once per
