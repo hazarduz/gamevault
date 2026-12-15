@@ -3,6 +3,14 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [1.2.5] - 2026-12-15
+
+- Fixed the search icon submitting (and collapsing itself right back) the
+  instant you clicked it to open it: it toggled from a plain button to a
+  submit button on that same click, which browsers can treat as a submit
+  click too. It's a plain button now; clicking it again while open (or
+  pressing Enter in the field) submits explicitly instead.
+
 ## [1.2.4] - 2026-12-15
 
 - Fixed "Recently played" not updating from "Refresh this page" or the

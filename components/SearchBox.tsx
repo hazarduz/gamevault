@@ -15,13 +15,14 @@ export default function SearchBox({
 }) {
   const [open, setOpen] = useState(!!initialQuery);
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
 
   return (
-    <form action="/" className="flex items-center">
+    <form ref={formRef} action="/" className="flex items-center">
       {Object.entries(keep).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
@@ -47,10 +48,18 @@ export default function SearchBox({
             : "pointer-events-none mr-0 w-0 border-0 px-0 opacity-0"
         }`}
       />
+      {/* Always type="button" — toggling it to "submit" on the same click
+          that opens the box was the bug: React applying that DOM change
+          synchronously mid-click let the browser treat that very click as
+          a submit too, instantly posting the (empty) form and collapsing
+          the box right back. Pressing Enter in the field still submits
+          normally (a lone text field does that natively); a second click
+          on the icon while already open submits explicitly instead. */}
       <button
-        type={open ? "submit" : "button"}
+        type="button"
         onClick={() => {
           if (!open) setOpen(true);
+          else formRef.current?.requestSubmit();
         }}
         aria-label="Search your collection"
         className="btn-secondary flex h-9 w-9 flex-shrink-0 items-center justify-center p-0"
