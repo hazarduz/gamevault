@@ -55,21 +55,32 @@
   scrollbar-color: rgb(var(--gv-ink-line)) transparent;
 }
 
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   background-color: rgb(var(--gv-ink));
   color: rgb(var(--gv-parchment));
   background-image:
     radial-gradient(ellipse 65% 45% at 12% 0%, var(--gv-glow), transparent 60%),
     radial-gradient(ellipse 50% 40% at 88% 8%, var(--gv-glow-2), transparent 55%);
-  background-attachment: fixed;
+  background-attachment: scroll;
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+@media (min-width: 768px) {
+  body {
+    background-attachment: fixed;
+  }
 }
 
 /* --- Fluid Layout & Container-Aware Grids --- */
 
 .gv-main {
   min-height: 100vh;
-  padding: 4.5rem 1rem 6rem 1rem;
+  padding: 4.5rem 1rem max(5rem, env(safe-area-inset-bottom)) 1rem;
   transition: margin-left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -101,13 +112,13 @@ body {
 .gv-grid-large {
   display: grid;
   gap: clamp(0.75rem, 1.4vw, 1.125rem);
-  grid-template-columns: repeat(auto-fill, minmax(clamp(138px, 16vw, 188px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(138px, 16vw, 188px)), 1fr));
 }
 
 .gv-grid-small {
   display: grid;
   gap: clamp(0.5rem, 0.9vw, 0.75rem);
-  grid-template-columns: repeat(auto-fill, minmax(clamp(104px, 11.5vw, 138px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(104px, 11.5vw, 138px)), 1fr));
 }
 
 /* --- Form Controls & Tactile Surfaces --- */

@@ -105,6 +105,17 @@ export default function GameListRow({
               {playtime}
             </span>
           )}
+          {trophies && (
+            <span
+              className={`inline-flex items-center gap-1 tabular-nums sm:hidden ${
+                pct === 100 ? "font-semibold text-amber" : ""
+              }`}
+            >
+              <span className="opacity-40">·</span>
+              <Trophy className="h-3 w-3" />
+              {trophies.earned}/{trophies.total}
+            </span>
+          )}
         </div>
       </div>
 
@@ -140,7 +151,11 @@ export default function GameListRow({
         </div>
       )}
 
-      <span className="w-16 flex-shrink-0 text-right font-display text-sm font-bold tabular-nums text-amber">
+      <span
+        className={`flex-shrink-0 text-right font-display text-sm font-bold tabular-nums text-amber ${
+          value !== null ? "w-auto sm:w-16" : "hidden sm:inline sm:w-16"
+        }`}
+      >
         {value !== null ? `£${value.toFixed(2)}` : ""}
       </span>
 

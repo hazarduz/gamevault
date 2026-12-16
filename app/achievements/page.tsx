@@ -211,10 +211,10 @@ export default async function AchievementsPage({
             <Link
               key={item.key}
               href={`/games/${item.game.id}`}
-              className="group flex items-center gap-3.5 px-4 py-3 transition hover:bg-ink-softer/70"
+              className="group flex items-center gap-2.5 px-3 py-2.5 transition hover:bg-ink-softer/70 sm:gap-3.5 sm:px-4 sm:py-3"
             >
               <div
-                className={`relative h-11 w-11 flex-shrink-0 overflow-hidden rounded-lg border-2 bg-ink-softer ${
+                className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-lg border-2 bg-ink-softer sm:h-11 sm:w-11 ${
                   item.tier ? "" : "border-ink-line"
                 }`}
                 style={item.tier ? { borderColor: TROPHY_TIER_COLORS[item.tier] } : undefined}
@@ -241,7 +241,16 @@ export default async function AchievementsPage({
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${KIND_BADGE_COLOR[item.kind]}`}
                   >
-                    {item.tier ? TROPHY_TIER_LABELS[item.tier] : KIND_LABELS[item.kind]}
+                    {item.tier ? (
+                      TROPHY_TIER_LABELS[item.tier]
+                    ) : item.kind === "retroachievement" ? (
+                      <>
+                        <span className="sm:hidden">RA</span>
+                        <span className="hidden sm:inline">{KIND_LABELS[item.kind]}</span>
+                      </>
+                    ) : (
+                      KIND_LABELS[item.kind]
+                    )}
                   </span>
                 </div>
                 <span className="text-[11px]">

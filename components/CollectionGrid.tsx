@@ -182,58 +182,62 @@ export default function CollectionGrid({
   return (
     <>
       {selectionActive && (
-        <div className="sticky top-[62px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-card border border-amber/40 bg-ink-soft/95 px-3.5 py-2.5 shadow-card-hover backdrop-blur-md md:top-3">
-          <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-parchment">
-            <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber px-1.5 text-xs font-bold text-black">
-              {selected.size}
+        <div className="sticky top-[62px] z-20 mb-4 flex flex-wrap items-center gap-2 rounded-card border border-amber/40 bg-ink-soft/95 px-3 py-2.5 shadow-card-hover backdrop-blur-md sm:px-3.5 md:top-3">
+          <div className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-parchment">
+              <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber px-1.5 text-xs font-bold text-black">
+                {selected.size}
+              </span>
+              selected
             </span>
-            selected
-          </span>
-          {selected.size < games.length && (
-            <button type="button" onClick={selectAll} className="btn-ghost h-8 px-2.5 text-xs">
-              <CheckSquare className="h-3.5 w-3.5" />
-              All ({games.length})
+            {selected.size < games.length && (
+              <button type="button" onClick={selectAll} className="btn-ghost h-8 px-2 text-xs">
+                <CheckSquare className="h-3.5 w-3.5" />
+                All ({games.length})
+              </button>
+            )}
+            <button type="button" onClick={clear} className="btn-ghost h-8 px-2 text-xs">
+              <X className="h-3.5 w-3.5" />
+              Clear
             </button>
-          )}
-          <button type="button" onClick={clear} className="btn-ghost h-8 px-2.5 text-xs">
-            <X className="h-3.5 w-3.5" />
-            Clear
-          </button>
+          </div>
 
-          <span className="flex-1" />
-
-          <button
-            type="button"
-            onClick={syncSelected}
-            disabled={busy || findingArt || !!activeJob}
-            className="btn-secondary h-8 px-3 text-xs"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${activeJob ? "animate-spin" : ""}`} />
-            Sync trophies/achievements
-          </button>
-
-          {hasSteamGridDb && (
+          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto sm:gap-2">
             <button
               type="button"
-              onClick={findArtForSelected}
-              disabled={busy || findingArt}
-              className="btn-secondary h-8 px-3 text-xs"
-              title="Applies the top SteamGridDB cover match for each selected game"
+              onClick={syncSelected}
+              disabled={busy || findingArt || !!activeJob}
+              className="btn-secondary h-8 px-2.5 text-xs sm:px-3"
             >
-              <ImageIcon className="h-3.5 w-3.5" />
-              {findingArt ? "Searching…" : "Find art"}
+              <RefreshCw className={`h-3.5 w-3.5 ${activeJob ? "animate-spin" : ""}`} />
+              <span>
+                Sync<span className="hidden sm:inline"> trophies/achievements</span>
+              </span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={removeSelected}
-            disabled={busy || findingArt}
-            className="btn-secondary h-8 px-3 text-xs text-red-400 hover:border-red-400/50"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            {busy ? "Removing…" : "Remove"}
-          </button>
+            {hasSteamGridDb && (
+              <button
+                type="button"
+                onClick={findArtForSelected}
+                disabled={busy || findingArt}
+                className="btn-secondary h-8 px-2.5 text-xs sm:px-3"
+                title="Applies the top SteamGridDB cover match for each selected game"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                {findingArt ? "Searching…" : "Find art"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={removeSelected}
+              disabled={busy || findingArt}
+              className="btn-secondary h-8 px-2.5 text-xs text-red-400 hover:border-red-400/50 sm:px-3"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {busy ? "Removing…" : "Remove"}
+            </button>
+          </div>
 
           {notice && <p className="w-full text-xs text-amber">{notice}</p>}
         </div>

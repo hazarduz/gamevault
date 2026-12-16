@@ -175,9 +175,9 @@ export default function AddGamePage() {
       )}
 
       <form onSubmit={handleSubmit} className="mt-8 space-y-4">
-        <div className="flex gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row">
           {form.coverUrl && (
-            <div className="relative h-36 w-28 flex-shrink-0 overflow-hidden rounded-card border border-ink-line">
+            <div className="relative mx-auto h-40 w-28 flex-shrink-0 overflow-hidden rounded-card border border-ink-line sm:mx-0 sm:h-36">
               <Image src={form.coverUrl} alt={form.title} fill className="object-cover" />
             </div>
           )}
@@ -191,7 +191,7 @@ export default function AddGamePage() {
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="label">Platform *</label>
                 <select
@@ -233,7 +233,7 @@ export default function AddGamePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="label">Condition</label>
             {form.format === "Digital" ? (

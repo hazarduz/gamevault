@@ -107,7 +107,7 @@ export default function DiscoverGrid({ suggestions }: { suggestions: Suggestion[
         )}
       </div>
       {msg && <p className="mb-4 text-sm text-amber">{msg}</p>}
-      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
         {visible.map((s) => {
           const done = added.has(s.igdbId);
           return (
@@ -117,7 +117,7 @@ export default function DiscoverGrid({ suggestions }: { suggestions: Suggestion[
                 done ? "opacity-40" : ""
               }`}
             >
-              <div className="relative h-32 w-24 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+              <div className="relative h-28 w-20 flex-shrink-0 overflow-hidden rounded bg-ink-softer sm:h-32 sm:w-24">
                 {s.coverUrl && (
                   <Image src={s.coverUrl} alt={s.title} fill className="object-cover" />
                 )}

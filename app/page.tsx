@@ -14,7 +14,7 @@ import { queryUserCollection } from "@/server/services/collection";
 import CollectionGrid from "@/components/CollectionGrid";
 import SortSelect from "@/components/SortSelect";
 import ViewSelect from "@/components/ViewSelect";
-import FilterBar from "@/components/FilterBar";
+import FilterBar, { ActiveFilterChips } from "@/components/FilterBar";
 import PlatformStatsBanner from "@/components/PlatformStatsBanner";
 import Pagination from "@/components/Pagination";
 import SyncControls from "@/components/SyncControls";
@@ -78,7 +78,7 @@ export default async function DashboardPage({
   return (
     <div className="space-y-5">
       {/* Header & contextual library summary */}
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
@@ -138,23 +138,34 @@ export default async function DashboardPage({
           </div>
         </div>
 
-        {/* Fluid responsive toolbar — adapts gracefully to narrow split-screen and wide tabs */}
-        <div className="gv-surface flex flex-wrap items-center gap-2 p-2.5">
+        {/* Fluid responsive toolbar — balanced rows on phones, single row on desktop */}
+        <div className="gv-surface relative z-[25] flex flex-col gap-2 p-2.5 lg:flex-row lg:items-center">
           <SearchBox initialQuery={filters.q ?? ""} keep={keep} />
 
-          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <Suspense fallback={null}>
-              <FilterBar platforms={platforms} />
-            </Suspense>
-            <Suspense fallback={null}>
-              <SortSelect current={filters.sort} />
-            </Suspense>
-            <Suspense fallback={null}>
-              <ViewSelect current={filters.view} />
-            </Suspense>
-            <SyncControls pageGameIds={items.map((g) => g.id)} />
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:ml-auto">
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <Suspense fallback={null}>
+                <FilterBar platforms={platforms} />
+              </Suspense>
+              <div className="min-w-0 flex-1 sm:flex-initial">
+                <Suspense fallback={null}>
+                  <SortSelect current={filters.sort} />
+                </Suspense>
+              </div>
+            </div>
+
+            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
+              <Suspense fallback={null}>
+                <ViewSelect current={filters.view} />
+              </Suspense>
+              <SyncControls pageGameIds={items.map((g) => g.id)} />
+            </div>
           </div>
         </div>
+
+        <Suspense fallback={null}>
+          <ActiveFilterChips />
+        </Suspense>
       </div>
 
       {psnStats && <PlatformStatsBanner kind="psn" psn={psnStats} />}

@@ -32,7 +32,7 @@ export default function ViewSelect({ current }: { current: ViewMode }) {
             title={o.label}
             className={`flex h-7 w-7 items-center justify-center rounded-md transition ${
               active
-                ? "bg-amber/15 text-amber shadow-xs"
+                ? "bg-amber/15 text-amber shadow-sm"
                 : "text-mute hover:bg-ink-softer hover:text-parchment"
             }`}
           >

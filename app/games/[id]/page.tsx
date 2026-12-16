@@ -4,6 +4,17 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Image as ImageIcon,
+  ListChecks,
+  RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { PLATFORM_OPTIONS, isDigitalOnlyPlatform, mightHaveRaSupport } from "@/lib/platforms";
 import { PLAY_STATUS_OPTIONS } from "@/lib/play-status";
 import MediaIcon from "@/components/MediaIcon";
@@ -161,6 +172,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   // reveal, nothing to persist.
   const [revealedTrophies, setRevealedTrophies] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   useEffect(() => {
     fetch(`/api/games/${params.id}`)
@@ -180,6 +192,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     setGridOpen(false);
     setGridResults(null);
     setGridQuery("");
+    setToolsOpen(false);
   }, [params.id]);
 
   useEffect(() => {
@@ -609,67 +622,245 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
 
   const coverSrc = effectiveCoverUrl(game);
 
+  const coverArt = coverSrc ? (
+    <Image src={coverSrc} alt={game.title} fill sizes="(max-width: 768px) 144px, 240px" className="object-cover" />
+  ) : (
+    <div className="flex h-full flex-col items-center justify-center bg-gradient-to-br from-ink-softer to-ink p-3 text-center sm:p-5">
+      <span className="font-display text-xs font-semibold leading-snug text-parchment/85 line-clamp-3 sm:text-base">
+        {game.title}
+      </span>
+      <span className="mt-1 text-[10px] uppercase tracking-wider text-mute sm:mt-1.5 sm:text-xs">
+        {game.platform}
+      </span>
+    </div>
+  );
+
+  const metaLine = (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mute sm:text-sm">
+      <span>{game.platform}</span>
+      {game.region && <span>· {game.region}</span>}
+      {game.releaseDate && <span>· {game.releaseDate.slice(0, 4)}</span>}
+      {game.playtimeMinutes != null && game.playtimeMinutes > 0 && (
+        <span className="inline-flex items-center rounded-full border border-ink-line bg-ink-soft px-2 py-0.5 text-[11px] font-medium text-parchment sm:text-xs">
+          {game.playtimeMinutes < 60
+            ? `${game.playtimeMinutes}m played`
+            : `${(game.playtimeMinutes / 60).toFixed(game.playtimeMinutes < 600 ? 1 : 0)}h played`}
+        </span>
+      )}
+      {game.lastPlayedAt && (
+        <span className="text-[11px] text-mute sm:text-xs">
+          · Last played {new Date(game.lastPlayedAt).toLocaleDateString()}
+        </span>
+      )}
+    </div>
+  );
+
+  const coverUploadControl = (
+    <div className="flex gap-2">
+      <label
+        className={`btn-secondary flex-1 cursor-pointer text-center text-xs ${
+          coverUploading ? "pointer-events-none opacity-60" : ""
+        }`}
+      >
+        <Upload className="h-3.5 w-3.5" />
+        <span>{coverUploading ? "Saving…" : "Upload cover art"}</span>
+        <input
+          type="file"
+          accept="image/*"
+          className="hidden"
+          disabled={coverUploading}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) uploadCover(file);
+          }}
+        />
+      </label>
+      {game.customCoverSet && (
+        <button
+          type="button"
+          onClick={removeCover}
+          disabled={coverUploading}
+          className="btn-secondary px-2.5 text-xs"
+          title="Reset to official cover art"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Reset</span>
+        </button>
+      )}
+    </div>
+  );
+
   return (
-    <div className="mx-auto grid max-w-5xl gap-8 md:grid-cols-[240px_1fr]">
-      <div>
-        <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-softer">
-          {coverSrc ? (
-            <Image src={coverSrc} alt={game.title} fill className="object-cover" />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center bg-gradient-to-br from-ink-softer to-ink p-5 text-center">
-              <span className="font-display text-base font-semibold leading-snug text-parchment/85">
+    <div className="mx-auto max-w-5xl">
+      <div className="mb-4">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-mute transition hover:text-parchment"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back to collection</span>
+        </Link>
+      </div>
+
+      {/* Mobile compact hero (< md): cover + title + primary actions visible above the fold */}
+      <div className="mb-5 md:hidden">
+        <div className="flex items-start gap-4">
+          <div className="relative aspect-[3/4] w-28 flex-shrink-0 overflow-hidden rounded-card border border-ink-line bg-ink-softer shadow-card sm:w-36">
+            {coverArt}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h1 className="font-display text-xl font-bold leading-tight tracking-tight text-parchment sm:text-2xl">
                 {game.title}
-              </span>
-              <span className="mt-1.5 text-xs uppercase tracking-wider text-mute">
-                {game.platform}
-              </span>
+              </h1>
+              <MediaIcon platform={game.platform} format={game.format} />
             </div>
-          )}
+            {(game.wishlist || game.playlist) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {game.wishlist && (
+                  <span className="rounded-full bg-amber/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
+                    Wishlist
+                  </span>
+                )}
+                {game.playlist && (
+                  <span className="rounded-full bg-teal/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
+                    Play List
+                  </span>
+                )}
+              </div>
+            )}
+            {metaLine}
+          </div>
         </div>
 
-        <div className="mt-2 flex gap-2">
-          <label
-            className={`btn-secondary flex-1 cursor-pointer text-center text-xs ${
-              coverUploading ? "pointer-events-none opacity-60" : ""
-            }`}
-          >
-            {coverUploading ? "Saving…" : "Upload cover art"}
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              disabled={coverUploading}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file) uploadCover(file);
-              }}
-            />
-          </label>
-          {game.customCoverSet && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {game.wishlist && (
             <button
               type="button"
-              onClick={removeCover}
-              disabled={coverUploading}
-              className="btn-secondary text-xs"
+              onClick={() => patch({ wishlist: false })}
+              className="btn-primary flex-1 text-xs"
             >
-              Reset
+              Move to collection
             </button>
           )}
-        </div>
-
-        {hasSteamGridDb && (
           <button
             type="button"
-            onClick={() => {
-              setGridOpen(true);
-              if (!gridQuery) setGridQuery(game.title);
-            }}
-            className="btn-secondary mt-2 w-full text-xs"
+            onClick={() => patch({ playlist: !game.playlist })}
+            className="btn-secondary flex-1 text-xs"
           >
-            Search SteamGridDB for art
+            <ListChecks className="h-3.5 w-3.5" />
+            <span>{game.playlist ? "On play list" : "Add to play list"}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setToolsOpen((v) => !v)}
+            aria-expanded={toolsOpen}
+            className={`btn-secondary text-xs ${toolsOpen ? "border-amber/60 text-amber" : ""}`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Art &amp; match</span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-150 ${toolsOpen ? "rotate-180" : ""}`}
+            />
+          </button>
+        </div>
+
+        {toolsOpen && (
+          <div className="gv-surface mt-2.5 space-y-2 p-3">
+            {coverUploadControl}
+            <div className="flex flex-wrap gap-2">
+              {hasSteamGridDb && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGridOpen(true);
+                    if (!gridQuery) setGridQuery(game.title);
+                  }}
+                  className="btn-secondary flex-1 text-xs"
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span>SteamGridDB art</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMatchOpen((v) => !v);
+                  if (!matchOpen && !matchQuery) setMatchQuery(game.title);
+                }}
+                className="btn-secondary flex-1 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Change match</span>
+              </button>
+            </div>
+          </div>
         )}
+      </div>
+
+      <div className="grid gap-8 md:grid-cols-[240px_1fr]">
+        {/* Desktop left cover & action rail (md+) */}
+        <aside className="hidden md:block">
+          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-softer shadow-card">
+            {coverArt}
+          </div>
+
+          <div className="mt-2.5 space-y-2">
+            {coverUploadControl}
+
+            {hasSteamGridDb && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGridOpen(true);
+                  if (!gridQuery) setGridQuery(game.title);
+                }}
+                className="btn-secondary w-full text-xs"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span>Search SteamGridDB for art</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setMatchOpen((v) => !v);
+                if (!matchOpen && !matchQuery) setMatchQuery(game.title);
+              }}
+              className="btn-secondary w-full text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>{matchOpen ? "Close match search" : "Change match"}</span>
+            </button>
+          </div>
+
+          <div className="mt-4 space-y-2 border-t border-ink-line/70 pt-4">
+            {game.wishlist && (
+              <button
+                onClick={() => patch({ wishlist: false })}
+                className="btn-primary w-full text-xs"
+              >
+                Move to collection
+              </button>
+            )}
+            <button
+              onClick={() => patch({ playlist: !game.playlist })}
+              className="btn-secondary w-full text-xs"
+            >
+              <ListChecks className="h-3.5 w-3.5" />
+              <span>{game.playlist ? "Remove from play list" : "Add to play list"}</span>
+            </button>
+            <button
+              onClick={handleDelete}
+              className="btn-secondary w-full text-xs text-red-400 hover:border-red-400/50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{game.wishlist ? "Remove from wishlist" : "Remove from collection"}</span>
+            </button>
+          </div>
+        </aside>
 
         {gridOpen && (
           <div
@@ -753,17 +944,6 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
             </div>
           </div>
         )}
-
-        <button
-          type="button"
-          onClick={() => {
-            setMatchOpen((v) => !v);
-            if (!matchOpen && !matchQuery) setMatchQuery(game.title);
-          }}
-          className="btn-secondary mt-2 w-full text-xs"
-        >
-          {matchOpen ? "Close match search" : "Change match"}
-        </button>
 
         {matchOpen && (
           <div
@@ -914,127 +1094,91 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
           </div>
         )}
 
-        {game.wishlist && (
-          <button
-            onClick={() => patch({ wishlist: false })}
-            className="btn-primary mt-4 w-full"
-          >
-            Move to collection
-          </button>
-        )}
-        <button
-          onClick={() => patch({ playlist: !game.playlist })}
-          className="btn-secondary mt-4 w-full"
-        >
-          {game.playlist ? "Remove from play list" : "Add to play list"}
-        </button>
-        <button
-          onClick={handleDelete}
-          className="btn-secondary mt-4 w-full text-red-400"
-        >
-          {game.wishlist ? "Remove from wishlist" : "Remove from collection"}
-        </button>
-      </div>
-
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
-            {game.title}
-          </h1>
-          <MediaIcon platform={game.platform} format={game.format} />
-          {game.wishlist && (
-            <span className="rounded-full bg-amber/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
-              Wishlist
-            </span>
-          )}
-          {game.playlist && (
-            <span className="rounded-full bg-teal/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
-              Play List
-            </span>
-          )}
-        </div>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-mute">
-          <span>{game.platform}</span>
-          {game.region && <span>· {game.region}</span>}
-          {game.releaseDate && <span>· {game.releaseDate.slice(0, 4)}</span>}
-          {game.playtimeMinutes != null && game.playtimeMinutes > 0 && (
-            <span className="inline-flex items-center rounded-full border border-ink-line bg-ink-soft px-2 py-0.5 text-xs font-medium text-parchment">
-              {game.playtimeMinutes < 60
-                ? `${game.playtimeMinutes}m played`
-                : `${(game.playtimeMinutes / 60).toFixed(game.playtimeMinutes < 600 ? 1 : 0)}h played`}
-            </span>
-          )}
-          {game.lastPlayedAt && (
-            <span className="text-xs text-mute">
-              · Last played {new Date(game.lastPlayedAt).toLocaleDateString()}
-            </span>
-          )}
-        </div>
-
-        {game.summary && (
-          <p className="mt-4 max-w-xl text-sm leading-relaxed text-parchment/90">
-            {game.summary}
-          </p>
-        )}
-
-        {statusMsg && (
-          <p className="mt-4 rounded-md border border-ink-line bg-ink-soft px-3 py-2 text-sm text-amber">
-            {statusMsg}
-          </p>
-        )}
-
-        {/* --- Value --- */}
-        <section className="mt-8">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-parchment">Current value</h2>
-            {game.format !== "Digital" && (
-              <button onClick={fetchPrice} disabled={priceLoading} className="btn-secondary text-xs">
-                {priceLoading ? "Looking up…" : "Fetch from PriceCharting"}
-              </button>
-            )}
-          </div>
-          {game.format === "Digital" ? (
-            <div className="mt-3 grid grid-cols-3 gap-3">
-              {["Loose", "Complete (CIB)", "New/Sealed"].map((label) => (
-                <div key={label}>
-                  <label className="label">{label}</label>
-                  <span className="field block text-mute">N/A</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <>
-              <div className="mt-3 grid grid-cols-3 gap-3">
-                <ValueField label="Loose" value={game.valueLooseGbp} onSave={(v) => patch({ valueLooseGbp: v })} />
-                <ValueField label="Complete (CIB)" value={game.valueCibGbp} onSave={(v) => patch({ valueCibGbp: v })} />
-                <ValueField label="New/Sealed" value={game.valueNewGbp} onSave={(v) => patch({ valueNewGbp: v })} />
-              </div>
-              {game.valueUpdatedAt && (
-                <p className="mt-2 text-xs text-mute">
-                  Updated {new Date(game.valueUpdatedAt).toLocaleDateString()}
-                </p>
+        <div className="min-w-0">
+          <div className="hidden md:block">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
+                {game.title}
+              </h1>
+              <MediaIcon platform={game.platform} format={game.format} />
+              {game.wishlist && (
+                <span className="rounded-full bg-amber/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
+                  Wishlist
+                </span>
               )}
-            </>
+              {game.playlist && (
+                <span className="rounded-full bg-teal/90 px-2 py-0.5 font-display text-[10px] font-bold uppercase tracking-wide text-black">
+                  Play List
+                </span>
+              )}
+            </div>
+            {metaLine}
+          </div>
+
+          {game.summary && (
+            <p className="max-w-xl text-sm leading-relaxed text-parchment/90 md:mt-4">
+              {game.summary}
+            </p>
           )}
-        </section>
 
-        {/* --- How Long To Beat --- */}
-        <section className="mt-8">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-parchment">How long to beat</h2>
-            <button onClick={fetchHltb} disabled={hltbLoading} className="btn-secondary text-xs">
-              {hltbLoading ? "Looking up…" : "Fetch from HowLongToBeat"}
-            </button>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-3">
-            <NumberField label="Main story (hrs)" value={game.hltbMainHours} onSave={(v) => patch({ hltbMainHours: v })} />
-            <NumberField label="Main + extra (hrs)" value={game.hltbMainExtraHours} onSave={(v) => patch({ hltbMainExtraHours: v })} />
-            <NumberField label="Completionist (hrs)" value={game.hltbCompletionistHours} onSave={(v) => patch({ hltbCompletionistHours: v })} />
-          </div>
-        </section>
+          {statusMsg && (
+            <p className="mt-4 rounded-md border border-ink-line bg-ink-soft px-3 py-2 text-sm text-amber">
+              {statusMsg}
+            </p>
+          )}
 
-        {/* --- Scores & personal details --- */}
-        <section className="mt-8 grid grid-cols-2 gap-4">
+          {/* --- Value --- */}
+          <section className="mt-6 md:mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-parchment">Current value</h2>
+              {game.format !== "Digital" && (
+                <button onClick={fetchPrice} disabled={priceLoading} className="btn-secondary text-xs">
+                  {priceLoading ? "Looking up…" : "Fetch from PriceCharting"}
+                </button>
+              )}
+            </div>
+            {game.format === "Digital" ? (
+              <div className="mt-3 grid grid-cols-3 items-end gap-2 sm:gap-3">
+                {["Loose", "Complete (CIB)", "New/Sealed"].map((label) => (
+                  <div key={label}>
+                    <label className="label">{label}</label>
+                    <span className="field block text-mute">N/A</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="mt-3 grid grid-cols-3 items-end gap-2 sm:gap-3">
+                  <ValueField label="Loose" value={game.valueLooseGbp} onSave={(v) => patch({ valueLooseGbp: v })} />
+                  <ValueField label="Complete (CIB)" value={game.valueCibGbp} onSave={(v) => patch({ valueCibGbp: v })} />
+                  <ValueField label="New/Sealed" value={game.valueNewGbp} onSave={(v) => patch({ valueNewGbp: v })} />
+                </div>
+                {game.valueUpdatedAt && (
+                  <p className="mt-2 text-xs text-mute">
+                    Updated {new Date(game.valueUpdatedAt).toLocaleDateString()}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+
+          {/* --- How Long To Beat --- */}
+          <section className="mt-6 md:mt-8">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-parchment">How long to beat</h2>
+              <button onClick={fetchHltb} disabled={hltbLoading} className="btn-secondary text-xs">
+                {hltbLoading ? "Looking up…" : "Fetch from HowLongToBeat"}
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-3 items-end gap-2 sm:gap-3">
+              <NumberField label="Main story (hrs)" value={game.hltbMainHours} onSave={(v) => patch({ hltbMainHours: v })} />
+              <NumberField label="Main + extra (hrs)" value={game.hltbMainExtraHours} onSave={(v) => patch({ hltbMainExtraHours: v })} />
+              <NumberField label="Completionist (hrs)" value={game.hltbCompletionistHours} onSave={(v) => patch({ hltbCompletionistHours: v })} />
+            </div>
+          </section>
+
+          {/* --- Scores & personal details --- */}
+          <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:mt-8">
           <div>
             <label className="label">Platform</label>
             <select
@@ -1139,9 +1283,9 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         {/* --- Trophies (PlayStation) --- */}
         {looksLikePlayStation(game.platform) && (
           <section className="mt-8">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-parchment">Trophies</h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {game.psnNpCommunicationId && (
                   <button
                     onClick={syncTrophies}
@@ -1259,7 +1403,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                       return (
                         <div
                           key={t.id}
-                          className={`flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 ${
+                          className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
                             t.earned ? "" : "opacity-50"
                           }`}
                         >
@@ -1281,8 +1425,8 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <p className="truncate text-sm text-parchment">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <p className="text-sm leading-snug text-parchment">
                                 {concealed ? "Hidden trophy" : t.name}
                               </p>
                               {t.groupId !== "default" && t.groupName && (
@@ -1303,11 +1447,11 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                               </button>
                             ) : (
                               t.description && (
-                                <p className="truncate text-xs text-mute">{t.description}</p>
+                                <p className="line-clamp-2 text-xs text-mute">{t.description}</p>
                               )
                             )}
                           </div>
-                          <div className="flex-shrink-0 text-right text-xs text-mute">
+                          <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
                             <p>
                               {t.earned
                                 ? t.earnedAt
@@ -1315,7 +1459,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                                   : "Earned"
                                 : "Locked"}
                             </p>
-                            {t.rarityPct != null && <p className="mt-0.5">{t.rarityPct.toFixed(1)}%</p>}
+                            {t.rarityPct != null && <p className="mt-0.5 tabular-nums">{t.rarityPct.toFixed(1)}%</p>}
                           </div>
                         </div>
                       );
@@ -1330,7 +1474,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         {/* --- Achievements (Steam, including cross-linked console games) --- */}
         {mightHaveSteamRelease(game.platform) && (
           <section className="mt-8">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-parchment">Achievements</h2>
               {(game.steamAchievementsAppId || game.steamAppId) && (
                 <button
@@ -1380,7 +1524,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                       return (
                         <div
                           key={a.id}
-                          className={`flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 ${
+                          className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
                             a.earned ? "" : "opacity-50"
                           }`}
                         >
@@ -1390,7 +1534,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm text-parchment">
+                            <p className="text-sm leading-snug text-parchment">
                               {concealed ? "Hidden achievement" : a.name}
                             </p>
                             {concealed ? (
@@ -1405,11 +1549,11 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                               </button>
                             ) : (
                               a.description && (
-                                <p className="truncate text-xs text-mute">{a.description}</p>
+                                <p className="line-clamp-2 text-xs text-mute">{a.description}</p>
                               )
                             )}
                           </div>
-                          <div className="flex-shrink-0 text-right text-xs text-mute">
+                          <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
                             <p>
                               {a.earned
                                 ? a.earnedAt
@@ -1417,7 +1561,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                                   : "Earned"
                                 : "Locked"}
                             </p>
-                            {a.globalPct != null && <p className="mt-0.5">{a.globalPct.toFixed(1)}%</p>}
+                            {a.globalPct != null && <p className="mt-0.5 tabular-nums">{a.globalPct.toFixed(1)}%</p>}
                           </div>
                         </div>
                       );
@@ -1431,7 +1575,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
 
         {mightHaveRaSupport(game.platform) && (
           <section className="mt-8">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-parchment">RetroAchievements</h2>
               {game.raGameId && (
                 <button
@@ -1447,7 +1591,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
             {!game.raGameId ? (
               <p className="mt-2 text-sm text-mute">
                 Not linked to a RetroAchievements game yet. Link it from{" "}
-                <Link href="/settings" className="text-amber underline">
+                <Link href="/settings?tab=retro" className="text-amber underline">
                   Settings → RetroAchievements
                 </Link>
                 .
@@ -1469,7 +1613,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                     {game.retroAchievements.map((a) => (
                       <div
                         key={a.id}
-                        className={`flex items-center gap-3 rounded-md border border-ink-line bg-ink-soft px-3 py-2 ${
+                        className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
                           a.earned ? "" : "opacity-50"
                         }`}
                       >
@@ -1481,12 +1625,12 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm text-parchment">{a.name}</p>
+                          <p className="text-sm leading-snug text-parchment">{a.name}</p>
                           {a.description && (
-                            <p className="truncate text-xs text-mute">{a.description}</p>
+                            <p className="line-clamp-2 text-xs text-mute">{a.description}</p>
                           )}
                         </div>
-                        <div className="flex-shrink-0 text-right text-xs text-mute">
+                        <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
                           <p>
                             {a.earned
                               ? a.earnedAt
@@ -1494,7 +1638,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                                 : "Earned"
                               : "Locked"}
                           </p>
-                          <p className="mt-0.5">
+                          <p className="mt-0.5 tabular-nums">
                             {a.points} pt{a.points === 1 ? "" : "s"}
                             {a.earned && a.hardcore ? " · hardcore" : ""}
                           </p>
@@ -1518,6 +1662,19 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         </section>
 
         {saving && <p className="mt-2 text-xs text-mute">Saving…</p>}
+
+        {/* Mobile-only remove button tucked safely at the bottom */}
+        <div className="mt-8 border-t border-ink-line/70 pt-5 md:hidden">
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="btn-secondary w-full text-xs text-red-400 hover:border-red-400/50"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>{game.wishlist ? "Remove from wishlist" : "Remove from collection"}</span>
+          </button>
+        </div>
+        </div>
       </div>
     </div>
   );
@@ -1535,12 +1692,12 @@ function ValueField({
   return (
     <div>
       <label className="label">{label}</label>
-      <div className="flex items-center gap-1">
-        <span className="text-mute">£</span>
+      <div className="relative flex items-center">
+        <span className="pointer-events-none absolute left-2.5 text-sm text-mute">£</span>
         <input
           type="number"
           step="0.01"
-          className="field"
+          className="field pl-6 pr-2"
           defaultValue={value ?? ""}
           onBlur={(e) => onSave(e.target.value ? parseFloat(e.target.value) : null)}
         />

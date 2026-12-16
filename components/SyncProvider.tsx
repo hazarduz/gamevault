@@ -172,7 +172,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-card border border-ink-line bg-ink-soft/95 shadow-card-hover backdrop-blur-md"
+          className="fixed inset-x-4 bottom-4 z-50 overflow-hidden rounded-card border border-ink-line bg-ink-soft/95 shadow-card-hover backdrop-blur-md sm:inset-x-auto sm:right-4 sm:w-96"
         >
           <div className="flex items-start gap-3 p-3.5">
             <div className="mt-0.5 flex-shrink-0">

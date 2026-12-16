@@ -25,8 +25,8 @@ export default function AchievementsFilters({ platforms }: { platforms: string[]
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <select className="field text-sm" value={kind} onChange={(e) => set("kind", e.target.value)}>
+    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+      <select className="field min-w-0 text-xs sm:w-auto sm:text-sm" value={kind} onChange={(e) => set("kind", e.target.value)}>
         {KIND_OPTIONS.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -34,7 +34,7 @@ export default function AchievementsFilters({ platforms }: { platforms: string[]
         ))}
       </select>
       <select
-        className="field text-sm"
+        className="field min-w-0 text-xs sm:w-auto sm:text-sm"
         value={platform}
         onChange={(e) => set("platform", e.target.value)}
       >

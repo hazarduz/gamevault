@@ -31,7 +31,7 @@ export default function SearchBox({
         e.preventDefault();
         submit(value);
       }}
-      className="relative flex min-w-0 flex-1 items-center sm:max-w-xs"
+      className="relative flex w-full min-w-0 items-center lg:max-w-xs lg:flex-1"
     >
       {Object.entries(keep).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />

@@ -3,6 +3,29 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.0.1] - 2026-12-16
+
+- **Mobile game detail redesign**: Replaced the full-width cover poster and
+  stacked management buttons above the fold with a compact side-by-side mobile
+  hero (cover art + title, platform, badges, and playtime immediately visible),
+  a collapsible "Art & match" panel for cover uploads / SteamGridDB / IGDB
+  re-matching, and moved the Remove button cleanly to the bottom on mobile.
+  Also improved mobile wrapping for section headers, embedded the `£` prefix
+  inside price inputs, switched detail selects to a clean single column on
+  phones, and allowed 2-line descriptions on trophy and achievement rows.
+- **Collection toolbar & viewport-safe popovers**: Reworked the mobile
+  collection toolbar into balanced rows (full-width search, Filters + Sort,
+  View switcher + Sync), added dynamic viewport-edge clamping to the Filters
+  and Sync popovers so they never clip off the left or right edge of the
+  screen, lifted the toolbar stacking context above platform banners and cards,
+  and moved active filter chips into their own wrap row.
+- **Mobile polish across the app**: Fixed horizontal overflow guards on narrow
+  phones, removed dead blank value columns in mobile list view while showing
+  inline trophy progress, locked background body scroll when the mobile drawer
+  is open, fixed invalid Tailwind v3 blur/shadow utilities, and refined mobile
+  layouts for Achievements, Add Game, Discover, Game Picker, and the floating
+  sync toast.
+
 ## [2.0.0] - 2026-12-15
 
 - **Backend rewrite & background sync engine**: Rebuilt the API layer with Zod

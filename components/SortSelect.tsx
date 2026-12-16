@@ -18,13 +18,13 @@ export default function SortSelect({ current }: { current: SortValue }) {
   }
 
   return (
-    <div className="relative flex items-center">
+    <div className="relative flex w-full items-center sm:w-auto">
       <ArrowUpDown className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-mute" />
       <select
         value={current}
         onChange={onChange}
         aria-label="Sort collection"
-        className="field h-9 w-full min-w-[10.5rem] pl-8 pr-7 text-xs sm:w-auto"
+        className="field h-9 w-full min-w-0 pl-8 pr-7 text-xs sm:w-auto sm:min-w-[10.5rem]"
       >
         {SORT_OPTIONS.map((o) => (
           <option key={o.value} value={o.value}>

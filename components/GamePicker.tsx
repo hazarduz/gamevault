@@ -208,7 +208,7 @@ export default function GamePicker() {
 
   return (
     <div className="mt-6">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-end sm:gap-3">
         <Filter label="Platform" value={filterPlatform} onChange={setFilterPlatform}>
           <option value="">All platforms</option>
           {PICKER_PLATFORMS.map((p) => (
@@ -241,7 +241,7 @@ export default function GamePicker() {
             </option>
           ))}
         </Filter>
-        <button type="button" onClick={pick} disabled={loading} className="btn-secondary text-sm">
+        <button type="button" onClick={pick} disabled={loading} className="btn-secondary col-span-2 text-sm sm:col-span-1">
           {loading ? "Rolling…" : "↻ Re-pick"}
         </button>
       </div>
@@ -260,8 +260,8 @@ export default function GamePicker() {
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
           {/* Left: details + actions */}
           <div className="flex flex-col gap-4">
-            <div className="flex flex-col gap-5 rounded-card border border-ink-line bg-ink-soft p-4 sm:flex-row">
-              <div className="relative aspect-[3/4] w-full flex-shrink-0 overflow-hidden rounded-card border border-ink-line bg-ink-softer sm:w-44">
+            <div className="flex flex-col gap-4 rounded-card border border-ink-line bg-ink-soft p-4 sm:flex-row sm:gap-5">
+              <div className="relative mx-auto aspect-[3/4] w-40 flex-shrink-0 overflow-hidden rounded-card border border-ink-line bg-ink-softer sm:mx-0 sm:w-44">
                 {game.coverUrl && (
                   <Image src={game.coverUrl} alt={game.title} fill className="object-cover" />
                 )}
