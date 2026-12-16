@@ -195,7 +195,7 @@ export default function PsnSync({
             matches,
             matchIdx: matches.length > 0 ? 0 : -1,
             platform: p.mappedPlatform,
-            format: "Physical",
+            format: "Digital",
             searching: false,
           });
         });

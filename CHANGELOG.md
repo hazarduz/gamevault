@@ -3,6 +3,19 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.1.0] - 2026-12-16
+
+- **Bulk media type editing on the home page**: Added a one-click `Digital |
+  Physical` switcher to the multi-select bar (backed by `POST
+  /api/games/bulk-format`) so you can convert selected games between Digital
+  and Physical in bulk. Switching to Digital clears physical-only condition and
+  market price fields; switching to Physical preserves existing conditions
+  (defaulting blank ones to "Complete in box") while keeping PC titles Digital.
+- **PSN games default to Digital**: Newly synced PlayStation Network titles
+  pulled in automatically by background sync or Sync & Import New now default
+  to `Digital` instead of `Physical`, and the manual PSN scan/import table in
+  Settings also defaults new titles to `Digital` (still editable per game).
+
 ## [2.0.2] - 2026-12-16
 
 - **Full hidden Steam achievement descriptions**: Added Steam's

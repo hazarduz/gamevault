@@ -416,7 +416,7 @@ export async function executeSyncJob(
                     userId,
                     title: match?.title ?? t.name,
                     platform,
-                    format: "Physical",
+                    format: "Digital",
                     igdbId: match?.igdbId ?? null,
                     coverUrl: match?.coverUrl ?? t.iconUrl ?? null,
                     releaseDate: match?.releaseDate ? new Date(match.releaseDate) : null,

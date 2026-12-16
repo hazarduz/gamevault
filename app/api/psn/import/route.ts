@@ -66,7 +66,7 @@ export const POST = withApiHandler(async (req) => {
           userId: user.id,
           title: d?.title ?? psnName,
           platform: row.platform,
-          format: formatForPlatform(row.platform, row.format),
+          format: formatForPlatform(row.platform, row.format ?? "Digital"),
           igdbId: row.igdbId ?? null,
           coverUrl: d?.coverUrl ?? row.iconUrl ?? null,
           releaseDate: d?.releaseDate ? new Date(d.releaseDate) : null,
