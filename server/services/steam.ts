@@ -568,16 +568,109 @@ async function fetchGlobalPct(appId: number): Promise<Map<string, number>> {
   return map;
 }
 
+interface RichGameAchievement {
+  apiName: string;
+  name: string;
+  description: string | null;
+  hidden: boolean;
+  iconUrl: string | null;
+  iconGrayUrl: string | null;
+  globalPct: number | null;
+}
+
+function normalizeGameAchievementIcon(appId: number, raw: unknown): string | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return toHttpsSteamIcon(s);
+  return `https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/${appId}/${s}`;
+}
+
+/**
+ * Fetches Steam's IPlayerService/GetGameAchievements/v1 endpoint, which — unlike
+ * GetSchemaForGame/v2 and GetPlayerAchievements/v1 — includes `localized_desc`
+ * even for locked hidden achievements.
+ */
+async function fetchGameAchievements(
+  appId: number,
+  apiKey: string
+): Promise<{ list: RichGameAchievement[]; byApiName: Map<string, RichGameAchievement>; byName: Map<string, RichGameAchievement> }> {
+  const byApiName = new Map<string, RichGameAchievement>();
+  const byName = new Map<string, RichGameAchievement>();
+  const list: RichGameAchievement[] = [];
+
+  const urls = [
+    `${STEAM_API}/IPlayerService/GetGameAchievements/v1/?appid=${appId}&language=english`,
+    ...(apiKey
+      ? [`${STEAM_API}/IPlayerService/GetGameAchievements/v1/?key=${encodeURIComponent(apiKey)}&appid=${appId}&language=english`]
+      : []),
+  ];
+
+  for (const url of urls) {
+    try {
+      const res = await resilientFetch(url, { provider: "steam", timeoutMs: 20_000, retries: 1 });
+      if (!res.ok) continue;
+      const data: any = await res.json();
+      const rawList: any[] = data?.response?.achievements ?? [];
+      if (!Array.isArray(rawList) || rawList.length === 0) continue;
+
+      for (const a of rawList) {
+        const apiName = String(a?.internal_name ?? a?.name ?? "").trim();
+        const name = String(a?.localized_name ?? a?.name ?? "").trim();
+        const desc = String(a?.localized_desc ?? a?.description ?? "").trim() || null;
+        const pctRaw = a?.player_percent_unlocked;
+        const pct = pctRaw != null ? Number(pctRaw) : NaN;
+        const item: RichGameAchievement = {
+          apiName,
+          name: name || apiName || "Unknown achievement",
+          description: desc,
+          hidden: Boolean(a?.hidden),
+          iconUrl: normalizeGameAchievementIcon(appId, a?.icon),
+          iconGrayUrl: normalizeGameAchievementIcon(appId, a?.icon_gray ?? a?.icongray),
+          globalPct: Number.isFinite(pct) ? pct : null,
+        };
+        list.push(item);
+        if (apiName) byApiName.set(apiName, item);
+        if (name) byName.set(name.toLowerCase(), item);
+      }
+      break;
+    } catch {
+      // Optional supplemental enrichment — fall back gracefully to GetSchemaForGame.
+    }
+  }
+
+  return { list, byApiName, byName };
+}
+
 export async function syncSteamAchievements(
   appId: number,
   steamId64: string,
   apiKey: string
 ): Promise<AchievementRow[]> {
-  const [schema, earned, globalPct] = await Promise.all([
+  const [schema, rich, earned, globalPct] = await Promise.all([
     fetchSchema(appId, apiKey),
+    fetchGameAchievements(appId, apiKey),
     fetchEarned(appId, steamId64, apiKey),
     fetchGlobalPct(appId),
   ]);
+
+  if (schema.length === 0 && rich.list.length > 0) {
+    return rich.list.map((r, i) => {
+      const e = r.apiName ? earned.get(r.apiName) : undefined;
+      return {
+        apiName: r.apiName || `ach_${i}`,
+        sortOrder: i,
+        name: r.name,
+        description: r.description || e?.description || null,
+        iconUrl: r.iconUrl,
+        iconGrayUrl: r.iconGrayUrl,
+        globalPct: (r.apiName ? globalPct.get(r.apiName) : undefined) ?? r.globalPct ?? null,
+        hidden: r.hidden,
+        earned: !!e?.achieved,
+        earnedAt: e?.achieved && e.unlocktime > 0 ? new Date(e.unlocktime * 1000).toISOString() : null,
+      };
+    });
+  }
 
   if (schema.length === 0 && earned.size > 0) {
     // Fallback when GetSchemaForGame is sparse/delisted but GetPlayerAchievements has full localized rows.
@@ -598,10 +691,14 @@ export async function syncSteamAchievements(
 
   return schema.map((s) => {
     const e = earned.get(s.apiName);
+    const r = rich.byApiName.get(s.apiName) ?? rich.byName.get(s.name.toLowerCase());
     return {
       ...s,
-      description: s.description || e?.description || null,
-      globalPct: globalPct.get(s.apiName) ?? null,
+      description: s.description || r?.description || e?.description || null,
+      iconUrl: s.iconUrl || r?.iconUrl || null,
+      iconGrayUrl: s.iconGrayUrl || r?.iconGrayUrl || null,
+      hidden: s.hidden || !!r?.hidden,
+      globalPct: globalPct.get(s.apiName) ?? r?.globalPct ?? null,
       earned: !!e?.achieved,
       earnedAt: e?.achieved && e.unlocktime > 0 ? new Date(e.unlocktime * 1000).toISOString() : null,
     };

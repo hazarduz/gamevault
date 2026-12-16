@@ -954,7 +954,7 @@ export async function syncTitleTrophiesWithSession(
           groupName: groupNames.get(groupId) ?? (groupId === "default" ? "Base Game" : `DLC ${groupId}`),
           sortOrder: i,
           name: String(d?.trophyName ?? "Unknown trophy"),
-          description: d?.trophyDetail ?? null,
+          description: String(d?.trophyDetail ?? e?.trophyDetail ?? "").trim() || null,
           iconUrl: d?.trophyIconUrl ?? null,
           type: normalizeType(d?.trophyType),
           hidden: !!d?.trophyHidden,

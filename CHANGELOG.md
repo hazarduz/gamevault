@@ -3,6 +3,25 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.0.2] - 2026-12-16
+
+- **Full hidden Steam achievement descriptions**: Added Steam's
+  `IPlayerService/GetGameAchievements/v1` endpoint alongside `GetSchemaForGame`
+  so locked hidden Steam achievements include their real descriptions, icons,
+  and unlock rates (which Steam's schema API omits for hidden entries).
+- **Automatic backfill on sync & reveal**: Quick Delta Sync now automatically
+  refreshes previously synced Steam games that have hidden achievements missing
+  descriptions, and clicking to reveal a hidden Steam achievement with a missing
+  description on a game page fetches its details automatically in the
+  background. Also hardened PSN trophy detail extraction and whitespace
+  handling.
+- **Hidden trophy & achievement spoiler UX**: Upgraded both PlayStation
+  Trophies and Steam Achievements sections with a section-level "Reveal hidden
+  (N)" / "Hide spoilers" toggle, spoiler-blurred icons with an eye-off overlay
+  until revealed, full untruncated descriptions (removing the 2-line clamp), a
+  subtle amber `Hidden` badge with an inline `Hide` button on revealed items,
+  and stable reveal state across live sync refreshes.
+
 ## [2.0.1] - 2026-12-16
 
 - **Mobile game detail redesign**: Replaced the full-width cover poster and

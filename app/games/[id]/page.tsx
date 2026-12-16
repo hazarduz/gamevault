@@ -7,6 +7,8 @@ import Image from "next/image";
 import {
   ArrowLeft,
   ChevronDown,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   ListChecks,
   RefreshCw,
@@ -26,6 +28,7 @@ import type { GridCandidate } from "@/lib/steamgriddb";
 
 interface Trophy {
   id: string;
+  psnTrophyId?: number;
   groupId: string;
   groupName?: string | null;
   sortOrder: number;
@@ -41,6 +44,7 @@ interface Trophy {
 
 interface Achievement {
   id: string;
+  steamApiName?: string;
   sortOrder: number;
   name: string;
   description: string | null;
@@ -166,11 +170,11 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   const [gridResults, setGridResults] = useState<GridCandidate[] | null>(null);
   const [gridApplyingId, setGridApplyingId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
-  // Trophy ids whose hidden name/description the user has chosen to peek
-  // at early — PSN still sends the real data for a hidden trophy, this
-  // app just redacts it in the UI by default; purely a client-side
-  // reveal, nothing to persist.
+  // Stable keys (`psn:...` / `steam:...`) whose hidden details the user has
+  // chosen to peek at early. Using stable keys rather than DB row ids keeps
+  // revealed items open across a live achievement/trophy refresh.
   const [revealedTrophies, setRevealedTrophies] = useState<Set<string>>(new Set());
+  const [autoSyncedHiddenSteam, setAutoSyncedHiddenSteam] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
 
@@ -193,6 +197,8 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     setGridResults(null);
     setGridQuery("");
     setToolsOpen(false);
+    setRevealedTrophies(new Set());
+    setAutoSyncedHiddenSteam(false);
   }, [params.id]);
 
   useEffect(() => {
@@ -373,21 +379,73 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     }
   }
 
-  async function syncAchievements() {
+  async function syncAchievements(opts: { quiet?: boolean } = {}) {
     if (!game) return;
     setAchievementLoading(true);
-    setStatusMsg(null);
+    if (!opts.quiet) setStatusMsg(null);
     try {
       const res = await fetch(`/api/games/${game.id}/sync-achievements`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Achievement sync failed");
       const refreshed = await fetch(`/api/games/${game.id}`).then((r) => r.json());
       setGame(refreshed);
-      setStatusMsg(`Synced ${data.achievementCount} achievements — ${data.earnedCount} earned.`);
+      if (!opts.quiet) {
+        setStatusMsg(`Synced ${data.achievementCount} achievements — ${data.earnedCount} earned.`);
+      }
     } catch (e: any) {
-      setStatusMsg(e.message);
+      if (!opts.quiet) setStatusMsg(e.message);
     } finally {
       setAchievementLoading(false);
+    }
+  }
+
+  function trophyRevealKey(t: Trophy): string {
+    return `psn:${t.groupId}:${t.psnTrophyId ?? t.name}`;
+  }
+
+  function achievementRevealKey(a: Achievement): string {
+    return `steam:${a.steamApiName ?? a.name}`;
+  }
+
+  function toggleHiddenReveal(
+    key: string,
+    opts?: { backfillSteam?: boolean }
+  ) {
+    let revealing = false;
+    setRevealedTrophies((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+        revealing = true;
+      }
+      return next;
+    });
+
+    if (revealing && opts?.backfillSteam && !autoSyncedHiddenSteam && !achievementLoading) {
+      setAutoSyncedHiddenSteam(true);
+      void syncAchievements({ quiet: true });
+    }
+  }
+
+  function toggleAllHidden(
+    keys: string[],
+    revealAll: boolean,
+    opts?: { backfillSteam?: boolean }
+  ) {
+    setRevealedTrophies((prev) => {
+      const next = new Set(prev);
+      for (const k of keys) {
+        if (revealAll) next.add(k);
+        else next.delete(k);
+      }
+      return next;
+    });
+
+    if (revealAll && opts?.backfillSteam && !autoSyncedHiddenSteam && !achievementLoading) {
+      setAutoSyncedHiddenSteam(true);
+      void syncAchievements({ quiet: true });
     }
   }
 
@@ -1281,297 +1339,418 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         </section>
 
         {/* --- Trophies (PlayStation) --- */}
-        {looksLikePlayStation(game.platform) && (
-          <section className="mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-parchment">Trophies</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                {game.psnNpCommunicationId && (
-                  <button
-                    onClick={syncTrophies}
-                    disabled={trophyLoading}
-                    className="btn-secondary text-xs"
-                  >
-                    {trophyLoading ? "Syncing…" : "Refresh trophies"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPsnSearchOpen((v) => !v);
-                    if (!psnSearchOpen && !psnQuery) setPsnQuery(game.title);
-                  }}
-                  className="btn-secondary text-xs"
-                >
-                  {game.psnNpCommunicationId ? "Re-match" : "Find on PSN"}
-                </button>
-              </div>
-            </div>
-
-            {psnSearchOpen && (
-              <div className="mt-3 rounded-md border border-ink-line bg-ink p-3">
-                <p className="mb-2 text-xs text-mute">
-                  Search your PSN library and pick the right title —
-                  useful when a fuzzy match picked the wrong game.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    className="field flex-1"
-                    placeholder="Search your PSN library…"
-                    value={psnQuery}
-                    onChange={(e) => setPsnQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && searchPsn()}
-                  />
+        {looksLikePlayStation(game.platform) && (() => {
+          const hiddenLockedTrophies = game.trophies.filter((t) => t.hidden && !t.earned);
+          const hiddenTrophyKeys = hiddenLockedTrophies.map(trophyRevealKey);
+          const unrevealedTrophyCount = hiddenTrophyKeys.filter((k) => !revealedTrophies.has(k)).length;
+          return (
+            <section className="mt-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-parchment">Trophies</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hiddenLockedTrophies.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleAllHidden(hiddenTrophyKeys, unrevealedTrophyCount > 0)}
+                      className="btn-secondary text-xs"
+                    >
+                      {unrevealedTrophyCount > 0 ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5 text-amber" />
+                          <span>Reveal hidden ({unrevealedTrophyCount})</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" />
+                          <span>Hide spoilers</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {game.psnNpCommunicationId && (
+                    <button
+                      onClick={syncTrophies}
+                      disabled={trophyLoading}
+                      className="btn-secondary text-xs"
+                    >
+                      {trophyLoading ? "Syncing…" : "Refresh trophies"}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={searchPsn}
-                    disabled={psnSearching}
-                    className="btn-secondary whitespace-nowrap text-xs"
+                    onClick={() => {
+                      setPsnSearchOpen((v) => !v);
+                      if (!psnSearchOpen && !psnQuery) setPsnQuery(game.title);
+                    }}
+                    className="btn-secondary text-xs"
                   >
-                    {psnSearching ? "Searching…" : "Search"}
+                    {game.psnNpCommunicationId ? "Re-match" : "Find on PSN"}
                   </button>
                 </div>
+              </div>
 
-                {psnResults && (
-                  psnResults.length === 0 ? (
-                    <p className="mt-2 text-xs text-mute">
-                      No matches on your PSN account for that.
+              {psnSearchOpen && (
+                <div className="mt-3 rounded-md border border-ink-line bg-ink p-3">
+                  <p className="mb-2 text-xs text-mute">
+                    Search your PSN library and pick the right title —
+                    useful when a fuzzy match picked the wrong game.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      className="field flex-1"
+                      placeholder="Search your PSN library…"
+                      value={psnQuery}
+                      onChange={(e) => setPsnQuery(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && searchPsn()}
+                    />
+                    <button
+                      type="button"
+                      onClick={searchPsn}
+                      disabled={psnSearching}
+                      className="btn-secondary whitespace-nowrap text-xs"
+                    >
+                      {psnSearching ? "Searching…" : "Search"}
+                    </button>
+                  </div>
+
+                  {psnResults && (
+                    psnResults.length === 0 ? (
+                      <p className="mt-2 text-xs text-mute">
+                        No matches on your PSN account for that.
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-1">
+                        {psnResults.map((r) => {
+                          const earned = r.earned.bronze + r.earned.silver + r.earned.gold + r.earned.platinum;
+                          const defined = r.defined.bronze + r.defined.silver + r.defined.gold + r.defined.platinum;
+                          const busy = psnLinkingId !== null;
+                          return (
+                            <div
+                              key={`${r.npCommunicationId}-${r.npServiceName}`}
+                              className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-ink-soft"
+                            >
+                              <span className="min-w-0 truncate text-xs text-parchment">
+                                {r.name}
+                                <span className="text-mute">
+                                  {" "}
+                                  · {r.platform} · {earned}/{defined} earned
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => linkPsn(r)}
+                                disabled={busy}
+                                className="btn-primary flex-shrink-0 px-2 py-1 text-[11px]"
+                              >
+                                {psnLinkingId === r.npCommunicationId ? "Linking…" : "Link"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
+
+                  {game.psnNpCommunicationId && (
+                    <button
+                      type="button"
+                      onClick={unlinkPsn}
+                      className="mt-3 text-xs text-red-400 hover:underline"
+                    >
+                      Unlink from PSN
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!game.psnNpCommunicationId ? (
+                <p className="mt-2 text-sm text-mute">Not linked to a PSN title yet.</p>
+              ) : (
+                <>
+                  <p className="mt-1 text-xs text-mute">
+                    {game.trophies.filter((t) => t.earned).length} of {game.trophies.length} earned
+                    {game.trophiesSyncedAt &&
+                      ` · synced ${new Date(game.trophiesSyncedAt).toLocaleDateString()}`}
+                  </p>
+
+                  {game.trophies.length === 0 ? (
+                    <p className="mt-3 text-sm text-mute">
+                      No trophies came back for this title — try refreshing.
                     </p>
                   ) : (
-                    <div className="mt-2 space-y-1">
-                      {psnResults.map((r) => {
-                        const earned = r.earned.bronze + r.earned.silver + r.earned.gold + r.earned.platinum;
-                        const defined = r.defined.bronze + r.defined.silver + r.defined.gold + r.defined.platinum;
-                        const busy = psnLinkingId !== null;
+                    <div className="mt-3 space-y-1.5">
+                      {game.trophies.map((t) => {
+                        const key = trophyRevealKey(t);
+                        const isHiddenLocked = t.hidden && !t.earned;
+                        const concealed = isHiddenLocked && !revealedTrophies.has(key);
+                        const revealed = isHiddenLocked && !concealed;
                         return (
                           <div
-                            key={`${r.npCommunicationId}-${r.npServiceName}`}
-                            className="flex items-center justify-between gap-2 rounded px-2 py-1.5 hover:bg-ink-soft"
+                            key={t.id}
+                            className={`flex items-start gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 transition sm:gap-3 sm:px-3 ${
+                              t.earned ? "" : revealed ? "opacity-85 border-amber/30" : "opacity-55"
+                            }`}
                           >
-                            <span className="min-w-0 truncate text-xs text-parchment">
-                              {r.name}
-                              <span className="text-mute">
-                                {" "}
-                                · {r.platform} · {earned}/{defined} earned
-                              </span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => linkPsn(r)}
-                              disabled={busy}
-                              className="btn-primary flex-shrink-0 px-2 py-1 text-[11px]"
+                            <div
+                              className={`relative mt-0.5 h-10 w-10 flex-shrink-0 overflow-hidden rounded border-2 bg-ink-softer ${
+                                t.earned ? "" : "border-ink-line"
+                              }`}
+                              style={t.earned ? { borderColor: TROPHY_TIER_COLORS[t.type] } : undefined}
+                              title={TROPHY_TIER_LABELS[t.type]}
                             >
-                              {psnLinkingId === r.npCommunicationId ? "Linking…" : "Link"}
-                            </button>
+                              {t.iconUrl && (
+                                // Plain <img>: PSN's trophy-icon hosts vary and
+                                // aren't worth maintaining in next.config.
+                                <img
+                                  src={t.iconUrl}
+                                  alt=""
+                                  className={`h-full w-full object-cover transition duration-200 ${
+                                    concealed ? "scale-110 opacity-40 blur-[5px]" : ""
+                                  }`}
+                                />
+                              )}
+                              {concealed && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-ink/45 text-mute">
+                                  <EyeOff className="h-4 w-4" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <p className={`text-sm leading-snug ${concealed ? "text-mute" : "text-parchment"}`}>
+                                  {concealed ? "Hidden trophy" : t.name}
+                                </p>
+                                {revealed && (
+                                  <span className="flex-shrink-0 rounded-full bg-amber/15 px-1.5 py-0.5 text-[10px] font-medium text-amber">
+                                    Hidden
+                                  </span>
+                                )}
+                                {t.groupId !== "default" && t.groupName && (
+                                  <span className="flex-shrink-0 rounded-full bg-ink-softer px-2 py-0.5 text-[10px] font-medium text-mute">
+                                    {t.groupName}
+                                  </span>
+                                )}
+                                {revealed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleHiddenReveal(key)}
+                                    className="inline-flex items-center gap-1 text-[11px] text-mute transition hover:text-parchment"
+                                  >
+                                    <EyeOff className="h-3 w-3" />
+                                    <span>Hide</span>
+                                  </button>
+                                )}
+                              </div>
+                              {concealed ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHiddenReveal(key)}
+                                  className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-amber underline-offset-2 hover:underline"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  <span>Show hidden details</span>
+                                </button>
+                              ) : t.description ? (
+                                <p className="mt-0.5 text-xs leading-relaxed text-mute">{t.description}</p>
+                              ) : revealed ? (
+                                <p className="mt-0.5 text-xs italic text-mute/80">
+                                  {trophyLoading
+                                    ? "Loading hidden details…"
+                                    : "No description provided by PlayStation."}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
+                              <p>
+                                {t.earned
+                                  ? t.earnedAt
+                                    ? new Date(t.earnedAt).toLocaleDateString()
+                                    : "Earned"
+                                  : "Locked"}
+                              </p>
+                              {t.rarityPct != null && <p className="mt-0.5 tabular-nums">{t.rarityPct.toFixed(1)}%</p>}
+                            </div>
                           </div>
                         );
                       })}
                     </div>
-                  )
-                )}
+                  )}
+                </>
+              )}
+            </section>
+          );
+        })()}
 
-                {game.psnNpCommunicationId && (
-                  <button
-                    type="button"
-                    onClick={unlinkPsn}
-                    className="mt-3 text-xs text-red-400 hover:underline"
-                  >
-                    Unlink from PSN
-                  </button>
-                )}
+        {/* --- Achievements (Steam, including cross-linked console games) --- */}
+        {mightHaveSteamRelease(game.platform) && (() => {
+          const hiddenLockedAchievements = game.achievements.filter((a) => !!a.hidden && !a.earned);
+          const hiddenAchievementKeys = hiddenLockedAchievements.map(achievementRevealKey);
+          const unrevealedAchCount = hiddenAchievementKeys.filter((k) => !revealedTrophies.has(k)).length;
+          const anyMissingHiddenDesc = hiddenLockedAchievements.some((a) => !a.description?.trim());
+          return (
+            <section className="mt-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-parchment">Achievements</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hiddenLockedAchievements.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        toggleAllHidden(hiddenAchievementKeys, unrevealedAchCount > 0, {
+                          backfillSteam: anyMissingHiddenDesc,
+                        })
+                      }
+                      className="btn-secondary text-xs"
+                    >
+                      {unrevealedAchCount > 0 ? (
+                        <>
+                          <Eye className="h-3.5 w-3.5 text-amber" />
+                          <span>Reveal hidden ({unrevealedAchCount})</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" />
+                          <span>Hide spoilers</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                  {(game.steamAchievementsAppId || game.steamAppId) && (
+                    <button
+                      onClick={() => syncAchievements()}
+                      disabled={achievementLoading}
+                      className="btn-secondary text-xs"
+                    >
+                      {achievementLoading ? "Syncing…" : "Refresh achievements"}
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
 
-            {!game.psnNpCommunicationId ? (
-              <p className="mt-2 text-sm text-mute">Not linked to a PSN title yet.</p>
-            ) : (
-              <>
-                <p className="mt-1 text-xs text-mute">
-                  {game.trophies.filter((t) => t.earned).length} of {game.trophies.length} earned
-                  {game.trophiesSyncedAt &&
-                    ` · synced ${new Date(game.trophiesSyncedAt).toLocaleDateString()}`}
+              {!(game.steamAchievementsAppId || game.steamAppId) ? (
+                <p className="mt-2 text-sm text-mute">
+                  Not linked to a Steam app yet. Link it from{" "}
+                  <Link href="/settings?tab=steam" className="text-amber underline">
+                    Settings → Steam
+                  </Link>
+                  {" "}— works even for a {game.platform} game, cross-referenced to its
+                  Steam release.
                 </p>
-
-                {game.trophies.length === 0 ? (
-                  <p className="mt-3 text-sm text-mute">
-                    No trophies came back for this title — try refreshing.
+              ) : (
+                <>
+                  {!game.steamAppId && (
+                    <p className="mt-1 text-xs text-mute">
+                      Cross-linked to the Steam release. Your progress only shows up
+                      here if this Steam account has played it there too.
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs text-mute">
+                    {game.achievements.filter((a) => a.earned).length} of{" "}
+                    {game.achievements.length} earned
+                    {game.steamAchievementsSyncedAt &&
+                      ` · synced ${new Date(game.steamAchievementsSyncedAt).toLocaleDateString()}`}
                   </p>
-                ) : (
-                  <div className="mt-3 space-y-1.5">
-                    {game.trophies.map((t) => {
-                      const concealed = t.hidden && !t.earned && !revealedTrophies.has(t.id);
-                      return (
-                        <div
-                          key={t.id}
-                          className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
-                            t.earned ? "" : "opacity-50"
-                          }`}
-                        >
+
+                  {game.achievements.length === 0 ? (
+                    <p className="mt-3 text-sm text-mute">
+                      This game has no Steam achievements, or none came back — try
+                      refreshing.
+                    </p>
+                  ) : (
+                    <div className="mt-3 space-y-1.5">
+                      {game.achievements.map((a) => {
+                        const icon = a.earned ? a.iconUrl : a.iconGrayUrl ?? a.iconUrl;
+                        const key = achievementRevealKey(a);
+                        const isHiddenLocked = !!a.hidden && !a.earned;
+                        const concealed = isHiddenLocked && !revealedTrophies.has(key);
+                        const revealed = isHiddenLocked && !concealed;
+                        return (
                           <div
-                            className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded border-2 bg-ink-softer ${
-                              t.earned ? "" : "border-ink-line"
+                            key={a.id}
+                            className={`flex items-start gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 transition sm:gap-3 sm:px-3 ${
+                              a.earned ? "" : revealed ? "opacity-85 border-amber/30" : "opacity-55"
                             }`}
-                            style={t.earned ? { borderColor: TROPHY_TIER_COLORS[t.type] } : undefined}
-                            title={TROPHY_TIER_LABELS[t.type]}
                           >
-                            {t.iconUrl && (
-                              // Plain <img>: PSN's trophy-icon hosts vary and
-                              // aren't worth maintaining in next.config.
-                              <img
-                                src={t.iconUrl}
-                                alt=""
-                                className="h-full w-full object-cover"
-                              />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                              <p className="text-sm leading-snug text-parchment">
-                                {concealed ? "Hidden trophy" : t.name}
-                              </p>
-                              {t.groupId !== "default" && t.groupName && (
-                                <span className="flex-shrink-0 rounded-full bg-ink-softer px-2 py-0.5 text-[10px] font-medium text-mute">
-                                  {t.groupName}
+                            <div className="relative mt-0.5 h-10 w-10 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+                              {icon && (
+                                <img
+                                  src={icon}
+                                  alt=""
+                                  className={`h-full w-full object-cover transition duration-200 ${
+                                    concealed ? "scale-110 opacity-40 blur-[5px]" : ""
+                                  }`}
+                                />
+                              )}
+                              {concealed && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-ink/45 text-mute">
+                                  <EyeOff className="h-4 w-4" />
                                 </span>
                               )}
                             </div>
-                            {concealed ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRevealedTrophies((prev) => new Set(prev).add(t.id))
-                                }
-                                className="text-xs text-amber underline-offset-2 hover:underline"
-                              >
-                                Show hidden details
-                              </button>
-                            ) : (
-                              t.description && (
-                                <p className="line-clamp-2 text-xs text-mute">{t.description}</p>
-                              )
-                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <p className={`text-sm leading-snug ${concealed ? "text-mute" : "text-parchment"}`}>
+                                  {concealed ? "Hidden achievement" : a.name}
+                                </p>
+                                {revealed && (
+                                  <span className="flex-shrink-0 rounded-full bg-amber/15 px-1.5 py-0.5 text-[10px] font-medium text-amber">
+                                    Hidden
+                                  </span>
+                                )}
+                                {revealed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleHiddenReveal(key)}
+                                    className="inline-flex items-center gap-1 text-[11px] text-mute transition hover:text-parchment"
+                                  >
+                                    <EyeOff className="h-3 w-3" />
+                                    <span>Hide</span>
+                                  </button>
+                                )}
+                              </div>
+                              {concealed ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    toggleHiddenReveal(key, {
+                                      backfillSteam: !a.description?.trim(),
+                                    })
+                                  }
+                                  className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-amber underline-offset-2 hover:underline"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                  <span>Show hidden details</span>
+                                </button>
+                              ) : a.description ? (
+                                <p className="mt-0.5 text-xs leading-relaxed text-mute">{a.description}</p>
+                              ) : revealed ? (
+                                <p className="mt-0.5 text-xs italic text-mute/80">
+                                  {achievementLoading
+                                    ? "Loading hidden details…"
+                                    : "No description provided by Steam."}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
+                              <p>
+                                {a.earned
+                                  ? a.earnedAt
+                                    ? new Date(a.earnedAt).toLocaleDateString()
+                                    : "Earned"
+                                  : "Locked"}
+                              </p>
+                              {a.globalPct != null && <p className="mt-0.5 tabular-nums">{a.globalPct.toFixed(1)}%</p>}
+                            </div>
                           </div>
-                          <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
-                            <p>
-                              {t.earned
-                                ? t.earnedAt
-                                  ? new Date(t.earnedAt).toLocaleDateString()
-                                  : "Earned"
-                                : "Locked"}
-                            </p>
-                            {t.rarityPct != null && <p className="mt-0.5 tabular-nums">{t.rarityPct.toFixed(1)}%</p>}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        )}
-
-        {/* --- Achievements (Steam, including cross-linked console games) --- */}
-        {mightHaveSteamRelease(game.platform) && (
-          <section className="mt-8">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-parchment">Achievements</h2>
-              {(game.steamAchievementsAppId || game.steamAppId) && (
-                <button
-                  onClick={syncAchievements}
-                  disabled={achievementLoading}
-                  className="btn-secondary text-xs"
-                >
-                  {achievementLoading ? "Syncing…" : "Refresh achievements"}
-                </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
-            </div>
-
-            {!(game.steamAchievementsAppId || game.steamAppId) ? (
-              <p className="mt-2 text-sm text-mute">
-                Not linked to a Steam app yet. Link it from{" "}
-                <Link href="/settings?tab=steam" className="text-amber underline">
-                  Settings → Steam
-                </Link>
-                {" "}— works even for a {game.platform} game, cross-referenced to its
-                Steam release.
-              </p>
-            ) : (
-              <>
-                {!game.steamAppId && (
-                  <p className="mt-1 text-xs text-mute">
-                    Cross-linked to the Steam release. Your progress only shows up
-                    here if this Steam account has played it there too.
-                  </p>
-                )}
-                <p className="mt-1 text-xs text-mute">
-                  {game.achievements.filter((a) => a.earned).length} of{" "}
-                  {game.achievements.length} earned
-                  {game.steamAchievementsSyncedAt &&
-                    ` · synced ${new Date(game.steamAchievementsSyncedAt).toLocaleDateString()}`}
-                </p>
-
-                {game.achievements.length === 0 ? (
-                  <p className="mt-3 text-sm text-mute">
-                    This game has no Steam achievements, or none came back — try
-                    refreshing.
-                  </p>
-                ) : (
-                  <div className="mt-3 space-y-1.5">
-                    {game.achievements.map((a) => {
-                      const icon = a.earned ? a.iconUrl : a.iconGrayUrl ?? a.iconUrl;
-                      const concealed = !!a.hidden && !a.earned && !revealedTrophies.has(a.id);
-                      return (
-                        <div
-                          key={a.id}
-                          className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
-                            a.earned ? "" : "opacity-50"
-                          }`}
-                        >
-                          <div className="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
-                            {icon && (
-                              <img src={icon} alt="" className="h-full w-full object-cover" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm leading-snug text-parchment">
-                              {concealed ? "Hidden achievement" : a.name}
-                            </p>
-                            {concealed ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRevealedTrophies((prev) => new Set(prev).add(a.id))
-                                }
-                                className="text-xs text-amber underline-offset-2 hover:underline"
-                              >
-                                Show hidden details
-                              </button>
-                            ) : (
-                              a.description && (
-                                <p className="line-clamp-2 text-xs text-mute">{a.description}</p>
-                              )
-                            )}
-                          </div>
-                          <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">
-                            <p>
-                              {a.earned
-                                ? a.earnedAt
-                                  ? new Date(a.earnedAt).toLocaleDateString()
-                                  : "Earned"
-                                : "Locked"}
-                            </p>
-                            {a.globalPct != null && <p className="mt-0.5 tabular-nums">{a.globalPct.toFixed(1)}%</p>}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        )}
+            </section>
+          );
+        })()}
 
         {mightHaveRaSupport(game.platform) && (
           <section className="mt-8">
@@ -1613,11 +1792,11 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                     {game.retroAchievements.map((a) => (
                       <div
                         key={a.id}
-                        className={`flex items-center gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
-                          a.earned ? "" : "opacity-50"
+                        className={`flex items-start gap-2.5 rounded-md border border-ink-line bg-ink-soft px-2.5 py-2 sm:gap-3 sm:px-3 ${
+                          a.earned ? "" : "opacity-55"
                         }`}
                       >
-                        <div className="relative h-10 w-10 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
+                        <div className="relative mt-0.5 h-10 w-10 flex-shrink-0 overflow-hidden rounded bg-ink-softer">
                           {a.iconUrl && (
                             // Plain <img>: RA's badge-icon host isn't worth
                             // adding to next.config.
@@ -1627,7 +1806,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm leading-snug text-parchment">{a.name}</p>
                           {a.description && (
-                            <p className="line-clamp-2 text-xs text-mute">{a.description}</p>
+                            <p className="mt-0.5 text-xs leading-relaxed text-mute">{a.description}</p>
                           )}
                         </div>
                         <div className="flex-shrink-0 text-right text-[11px] text-mute sm:text-xs">

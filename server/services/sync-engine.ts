@@ -509,6 +509,28 @@ export async function executeSyncJob(
     };
     const { applyRaSync } = wantRa ? await import("@/lib/retroachievements") : { applyRaSync: null };
 
+    // Identify Steam games that still have hidden achievements missing descriptions
+    // (e.g. synced before GetGameAchievements support) so delta sync backfills them.
+    const candidateSteamGameIds = candidateGames
+      .filter((g) => g.steamAchievementsAppId || g.steamAppId)
+      .map((g) => g.id);
+    const gamesMissingHiddenSteamDesc =
+      wantSteam && !force && candidateSteamGameIds.length > 0
+        ? new Set(
+            (
+              await prisma.achievement.findMany({
+                where: {
+                  gameId: { in: candidateSteamGameIds },
+                  hidden: true,
+                  OR: [{ description: null }, { description: "" }],
+                },
+                select: { gameId: true },
+                distinct: ["gameId"],
+              })
+            ).map((r) => r.gameId)
+          )
+        : new Set<string>();
+
     await runConcurrent(
       candidateGames,
       SYNC_CONCURRENCY,
@@ -601,6 +623,7 @@ export async function executeSyncJob(
 
             const unchanged =
               !force &&
+              !gamesMissingHiddenSteamDesc.has(g.id) &&
               opts.kind !== "games" &&
               syncedAtMs != null &&
               live != null &&
