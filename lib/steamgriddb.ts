@@ -18,17 +18,35 @@ export interface GridCandidate {
   gameName: string;
 }
 
-async function sgdbFetch(apiKey: string, path: string): Promise<any> {
+export class SteamGridDbError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = "SteamGridDbError";
+  }
+}
+
+async function sgdbFetch(apiKey: string, path: string): Promise<any[]> {
   const res = await fetch(`${API}${path}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
     cache: "no-store",
   });
-  if (res.status === 401) throw new Error("SteamGridDB rejected that API key.");
+  if (res.status === 404) return [];
+  if (res.status === 401) {
+    throw new SteamGridDbError("SteamGridDB rejected that API key.", 400);
+  }
+  if (res.status === 429) {
+    throw new SteamGridDbError("SteamGridDB rate limit reached — try again in a moment.", 429);
+  }
   const data: any = await res.json().catch(() => null);
   if (!res.ok || !data?.success) {
-    throw new Error(data?.errors?.[0] || `SteamGridDB returned ${res.status}.`);
+    const msg = String(data?.errors?.[0] ?? "");
+    if (/not found/i.test(msg)) return [];
+    throw new SteamGridDbError(msg || `SteamGridDB returned HTTP ${res.status}.`, 502);
   }
-  return data.data;
+  return Array.isArray(data.data) ? data.data : [];
 }
 
 function toCandidates(rows: any[], gameName: string): GridCandidate[] {

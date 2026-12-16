@@ -65,9 +65,12 @@ export async function POST(req: NextRequest) {
     if (Date.now() - started > TIME_BUDGET_MS) break;
     processed++;
     try {
-      const candidates = g.steamAppId
+      let candidates = g.steamAppId
         ? await getGridsBySteamAppId(apiKey, g.steamAppId)
         : await searchGridsByTitle(apiKey, g.title, 1, 1);
+      if (g.steamAppId && candidates.length === 0) {
+        candidates = await searchGridsByTitle(apiKey, g.title, 1, 1);
+      }
       const top = candidates[0];
       if (!top) {
         notFound++;

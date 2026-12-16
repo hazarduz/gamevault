@@ -3,6 +3,19 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.2.1] - 2026-12-16
+
+- **Fixed SteamGridDB "Game not found" behind HTTPS reverse proxies**:
+  SteamGridDB's HTTP `404` ("Game not found") is now handled cleanly as an
+  empty result (`200 []`) instead of returning HTTP `502 Bad Gateway` (which
+  reverse proxies intercepted and replaced with an HTML error page, causing
+  `Unexpected token '<', "<!DOCTYPE "... is not valid JSON`).
+- **Improved SteamGridDB cover picker UX**: Added automatic fallback from Steam
+  App ID lookup to title search (both in single-game search and bulk "Find
+  art"), auto-search on modal open, an always-available title search input even
+  for Steam-linked games, defensive JSON parsing, and clear inline "No
+  SteamGridDB cover art found" / error notices directly inside the modal.
+
 ## [2.2.0] - 2026-12-16
 
 - **Full-width high-resolution & ultrawide layout**: Removed the fixed

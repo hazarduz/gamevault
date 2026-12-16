@@ -168,6 +168,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   const [gridQuery, setGridQuery] = useState("");
   const [gridSearching, setGridSearching] = useState(false);
   const [gridResults, setGridResults] = useState<GridCandidate[] | null>(null);
+  const [gridError, setGridError] = useState<string | null>(null);
   const [gridApplyingId, setGridApplyingId] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   // Stable keys (`psn:...` / `steam:...`) whose hidden details the user has
@@ -195,6 +196,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     setStoreResult(null);
     setGridOpen(false);
     setGridResults(null);
+    setGridError(null);
     setGridQuery("");
     setToolsOpen(false);
     setRevealedTrophies(new Set());
@@ -629,33 +631,66 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
     }
   }
 
-  async function searchGrids() {
+  async function searchGrids(opts: { query?: string; useAppId?: boolean } = {}) {
     if (!game) return;
+    const effectiveQuery = (opts.query ?? gridQuery).trim();
+    const useAppId = opts.useAppId ?? false;
+
+    const params = new URLSearchParams();
+    if (useAppId && game.steamAppId) {
+      params.set("appid", String(game.steamAppId));
+      if (effectiveQuery) params.set("q", effectiveQuery);
+    } else if (effectiveQuery) {
+      params.set("q", effectiveQuery);
+    } else if (game.steamAppId) {
+      params.set("appid", String(game.steamAppId));
+    } else {
+      return;
+    }
+
     setGridSearching(true);
     setGridResults(null);
-    setStatusMsg(null);
+    setGridError(null);
     try {
-      const params = new URLSearchParams();
-      if (game.steamAppId) params.set("appid", String(game.steamAppId));
-      else if (gridQuery.trim()) params.set("q", gridQuery.trim());
-      else {
-        setGridSearching(false);
-        return;
-      }
       const res = await fetch(`/api/steamgriddb/search?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Search failed");
+      const raw = await res.text();
+      let data: any = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch {
+        // Reverse proxy may return HTML on upstream errors (502/504).
+      }
+      if (!res.ok) {
+        throw new Error(
+          data?.error ?? `SteamGridDB lookup failed (HTTP ${res.status}).`
+        );
+      }
+      if (!Array.isArray(data)) {
+        throw new Error("SteamGridDB returned an unexpected response.");
+      }
       setGridResults(data);
     } catch (e: any) {
-      setStatusMsg(e.message);
+      setGridError(e?.message || "SteamGridDB lookup failed.");
     } finally {
       setGridSearching(false);
+    }
+  }
+
+  function openGridModal() {
+    if (!game) return;
+    const initialQuery = gridQuery.trim() || game.title;
+    if (!gridQuery) setGridQuery(game.title);
+    setGridOpen(true);
+    setGridError(null);
+    if (gridResults === null && !gridSearching) {
+      void searchGrids({ query: initialQuery, useAppId: !!game.steamAppId });
     }
   }
 
   async function applyGrid(candidate: GridCandidate) {
     if (!game) return;
     setGridApplyingId(candidate.id);
+    setGridError(null);
     setStatusMsg(null);
     try {
       const res = await fetch(`/api/games/${game.id}/cover-image`, {
@@ -663,13 +698,19 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageUrl: candidate.url }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Couldn't apply that cover.");
+      const raw = await res.text();
+      let data: any = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch {
+        // Non-JSON proxy response
+      }
+      if (!res.ok) throw new Error(data?.error ?? `Couldn't apply that cover (HTTP ${res.status}).`);
       setGame((g) => g && { ...g, customCoverSet: true, coverImageUpdatedAt: data.updatedAt });
       setGridOpen(false);
       setStatusMsg("Custom cover art saved from SteamGridDB.");
     } catch (e: any) {
-      setStatusMsg(e.message);
+      setGridError(e?.message || "Couldn't apply that cover.");
     } finally {
       setGridApplyingId(null);
     }
@@ -831,10 +872,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
               {hasSteamGridDb && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setGridOpen(true);
-                    if (!gridQuery) setGridQuery(game.title);
-                  }}
+                  onClick={openGridModal}
                   className="btn-secondary flex-1 text-xs"
                 >
                   <ImageIcon className="h-3.5 w-3.5" />
@@ -870,10 +908,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
             {hasSteamGridDb && (
               <button
                 type="button"
-                onClick={() => {
-                  setGridOpen(true);
-                  if (!gridQuery) setGridQuery(game.title);
-                }}
+                onClick={openGridModal}
                 className="btn-secondary w-full text-xs"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
@@ -943,40 +978,48 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                 </button>
               </div>
 
-              {game.steamAppId ? (
-                <p className="mb-2 mt-1 text-xs text-mute">
-                  Showing art for this game's linked Steam app.
-                </p>
-              ) : (
-                <p className="mb-2 mt-1 text-xs text-mute">
-                  Search by title — picks up the top few matches' art, not
-                  just the first guess.
-                </p>
-              )}
+              <p className="mb-2 mt-1 text-xs text-mute">
+                {game.steamAppId
+                  ? "Checks your linked Steam app first, or search SteamGridDB by title below."
+                  : "Search by title — picks up the top few matches' art, not just the first guess."}
+              </p>
+
               <div className="flex flex-wrap gap-2">
-                {!game.steamAppId && (
-                  <input
-                    autoFocus
-                    className="field flex-1"
-                    placeholder="Search SteamGridDB…"
-                    value={gridQuery}
-                    onChange={(e) => setGridQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && searchGrids()}
-                  />
-                )}
+                <input
+                  autoFocus
+                  className="field flex-1"
+                  placeholder="Search SteamGridDB by title…"
+                  value={gridQuery}
+                  onChange={(e) => setGridQuery(e.target.value)}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" && searchGrids({ query: gridQuery, useAppId: false })
+                  }
+                />
                 <button
                   type="button"
-                  onClick={searchGrids}
+                  onClick={() => searchGrids({ query: gridQuery, useAppId: false })}
                   disabled={gridSearching}
                   className="btn-secondary whitespace-nowrap text-xs"
                 >
-                  {gridSearching ? "Searching…" : game.steamAppId ? "Load art" : "Search"}
+                  {gridSearching ? "Searching…" : "Search"}
                 </button>
               </div>
 
-              {gridResults && (
+              {gridError && (
+                <p className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                  {gridError}
+                </p>
+              )}
+
+              {gridSearching && (
+                <p className="mt-3 text-xs text-mute">Searching SteamGridDB…</p>
+              )}
+
+              {!gridSearching && !gridError && gridResults && (
                 gridResults.length === 0 ? (
-                  <p className="mt-3 text-xs text-mute">No SteamGridDB art found.</p>
+                  <p className="mt-3 rounded-md border border-ink-line bg-ink px-3 py-2.5 text-xs text-amber">
+                    No SteamGridDB cover art found for &ldquo;{gridQuery.trim() || game.title}&rdquo;. Try a shorter or alternate title above, or upload your own cover image.
+                  </p>
                 ) : (
                   <div className="mt-3 grid max-h-[65vh] grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
                     {gridResults.map((c) => (
