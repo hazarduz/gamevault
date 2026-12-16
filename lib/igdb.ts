@@ -4,40 +4,144 @@
 //
 // Docs: https://api-docs.igdb.com/
 
-import { getSettings, getTwitchCredentials } from "@/lib/settings";
+import { getSettings, getTwitchCredentialsWithSource } from "@/lib/settings";
 import { PICKER_PLATFORMS } from "@/lib/picker-filters";
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
+interface CachedToken {
+  credKey: string;
+  token: string;
+  expiresAt: number;
+}
 
-async function getAccessToken(): Promise<string> {
-  const { clientId, clientSecret } = await getTwitchCredentials();
+let cachedToken: CachedToken | null = null;
+let inFlightToken: { credKey: string; promise: Promise<CachedToken> } | null = null;
 
-  if (!clientId || !clientSecret) {
+export function clearIgdbTokenCache() {
+  cachedToken = null;
+  inFlightToken = null;
+}
+
+async function fetchFreshAccessToken(
+  clientId: string,
+  clientSecret: string,
+  credKey: string
+): Promise<CachedToken> {
+  const form = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: "client_credentials",
+  });
+
+  const res = await fetch("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+    cache: "no-store",
+  });
+
+  const rawText = await res.text();
+  let data: any = null;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    // Non-JSON response body
+  }
+
+  if (!res.ok) {
+    const detail = data?.message || rawText.slice(0, 200) || `HTTP ${res.status}`;
     throw new Error(
-      "Missing Twitch/IGDB credentials. Add them in Settings, or in .env — see .env.example for setup instructions."
+      `Failed to authenticate with Twitch (${res.status}): ${detail}. Check your Twitch Client ID and Client Secret in Settings → Site Admin.`
     );
   }
 
-  if (cachedToken && cachedToken.expiresAt > Date.now()) {
-    return cachedToken.token;
+  const token = typeof data?.access_token === "string" ? data.access_token.trim() : "";
+  if (!token) {
+    throw new Error(
+      "Twitch OAuth returned an empty access token. Check your Twitch Client ID and Client Secret."
+    );
   }
 
-  const res = await fetch(
-    `https://id.twitch.tv/oauth2/token?client_id=${clientId}&client_secret=${clientSecret}&grant_type=client_credentials`,
-    { method: "POST" }
-  );
+  const expiresInSec = Number(data?.expires_in);
+  const ttlMs =
+    Number.isFinite(expiresInSec) && expiresInSec > 120
+      ? (expiresInSec - 60) * 1000
+      : 30 * 60 * 1000;
 
-  if (!res.ok) {
-    throw new Error(`Failed to authenticate with Twitch: ${res.status}`);
-  }
-
-  const data = await res.json();
-  cachedToken = {
-    token: data.access_token,
-    // Refresh a little early to be safe.
-    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+  const entry: CachedToken = {
+    credKey,
+    token,
+    expiresAt: Date.now() + ttlMs,
   };
-  return cachedToken.token;
+  cachedToken = entry;
+  return entry;
+}
+
+async function getAccessToken(opts: { forceRefresh?: boolean } = {}): Promise<{
+  clientId: string;
+  token: string;
+  credKey: string;
+  fromCache: boolean;
+  clientIdSource: "settings" | "env" | "none";
+  clientSecretSource: "settings" | "env" | "none";
+}> {
+  const { clientId, clientSecret, clientIdSource, clientSecretSource } =
+    await getTwitchCredentialsWithSource();
+
+  if (!clientId || !clientSecret) {
+    throw new Error(
+      "Missing Twitch/IGDB credentials. Add your Twitch Client ID and Client Secret in Settings → Site Admin, or in .env."
+    );
+  }
+
+  const credKey = `${clientId}:${clientSecret}`;
+
+  if (
+    !opts.forceRefresh &&
+    cachedToken &&
+    cachedToken.credKey === credKey &&
+    cachedToken.expiresAt > Date.now()
+  ) {
+    return {
+      clientId,
+      token: cachedToken.token,
+      credKey,
+      fromCache: true,
+      clientIdSource,
+      clientSecretSource,
+    };
+  }
+
+  if (opts.forceRefresh) {
+    if (cachedToken?.credKey === credKey) cachedToken = null;
+    if (inFlightToken?.credKey === credKey) inFlightToken = null;
+  }
+
+  if (inFlightToken && inFlightToken.credKey === credKey) {
+    const entry = await inFlightToken.promise;
+    return {
+      clientId,
+      token: entry.token,
+      credKey,
+      fromCache: false,
+      clientIdSource,
+      clientSecretSource,
+    };
+  }
+
+  const promise = fetchFreshAccessToken(clientId, clientSecret, credKey).finally(() => {
+    if (inFlightToken?.promise === promise) inFlightToken = null;
+  });
+  inFlightToken = { credKey, promise };
+
+  const entry = await promise;
+  return {
+    clientId,
+    token: entry.token,
+    credKey,
+    fromCache: false,
+    clientIdSource,
+    clientSecretSource,
+  };
 }
 
 async function igdbQuery(endpoint: string, body: string) {
@@ -46,25 +150,130 @@ async function igdbQuery(endpoint: string, body: string) {
     throw new Error("IGDB lookups are turned off in Settings.");
   }
 
-  const { clientId } = await getTwitchCredentials();
-  const token = await getAccessToken();
+  let auth = await getAccessToken();
 
-  const res = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Client-ID": clientId,
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "text/plain",
-    },
-    body,
-  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Client-ID": auth.clientId,
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "text/plain",
+      },
+      body,
+      cache: "no-store",
+    });
 
-  if (!res.ok) {
+    if (res.ok) {
+      return res.json();
+    }
+
+    // If IGDB rejects a cached (or revoked) token with 401, clear cache and
+    // retry once with a freshly minted Twitch App Access Token.
+    if (res.status === 401 && attempt === 0) {
+      clearIgdbTokenCache();
+      auth = await getAccessToken({ forceRefresh: true });
+      continue;
+    }
+
+    // IGDB enforces 4 req/s; brief pause and retry once on 429.
+    if (res.status === 429 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      continue;
+    }
+
     const text = await res.text();
+    if (res.status === 401) {
+      const mixedSources =
+        auth.clientIdSource !== auth.clientSecretSource
+          ? ` (Note: Client ID came from ${auth.clientIdSource} while Client Secret came from ${auth.clientSecretSource}.)`
+          : "";
+      throw new Error(
+        `IGDB authorization failed (401) even with a fresh Twitch token.${mixedSources} Verify both Twitch Client ID and Client Secret in Settings → Site Admin belong to the same app on dev.twitch.tv/console. Raw response: ${text}`
+      );
+    }
     throw new Error(`IGDB request failed (${res.status}): ${text}`);
   }
 
-  return res.json();
+  throw new Error("IGDB request failed after retries.");
+}
+
+export async function testIgdbConnection(): Promise<{
+  ok: boolean;
+  igdbEnabled: boolean;
+  clientIdPreview: string | null;
+  clientIdSource: "settings" | "env" | "none";
+  clientSecretSource: "settings" | "env" | "none";
+  sampleGame?: string | null;
+  error?: string;
+}> {
+  const settings = await getSettings();
+  const { clientId, clientSecret, clientIdSource, clientSecretSource } =
+    await getTwitchCredentialsWithSource();
+  const clientIdPreview = clientId
+    ? clientId.length > 8
+      ? `${clientId.slice(0, 4)}…${clientId.slice(-4)} (${clientId.length} chars)`
+      : `${clientId.length} chars`
+    : null;
+
+  if (!clientId || !clientSecret) {
+    return {
+      ok: false,
+      igdbEnabled: settings.igdbEnabled,
+      clientIdPreview,
+      clientIdSource,
+      clientSecretSource,
+      error: !clientId
+        ? "Twitch Client ID is missing."
+        : "Twitch Client Secret is missing.",
+    };
+  }
+
+  try {
+    clearIgdbTokenCache();
+    const auth = await getAccessToken({ forceRefresh: true });
+    const res = await fetch("https://api.igdb.com/v4/games", {
+      method: "POST",
+      headers: {
+        "Client-ID": auth.clientId,
+        Authorization: `Bearer ${auth.token}`,
+        "Content-Type": "text/plain",
+      },
+      body: "fields name; where id = 1942; limit 1;",
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      return {
+        ok: false,
+        igdbEnabled: settings.igdbEnabled,
+        clientIdPreview,
+        clientIdSource,
+        clientSecretSource,
+        error: `Twitch token succeeded, but IGDB returned HTTP ${res.status}: ${text}`,
+      };
+    }
+
+    const rows: any[] = await res.json();
+    return {
+      ok: true,
+      igdbEnabled: settings.igdbEnabled,
+      clientIdPreview,
+      clientIdSource,
+      clientSecretSource,
+      sampleGame: rows?.[0]?.name ?? null,
+    };
+  } catch (e: any) {
+    return {
+      ok: false,
+      igdbEnabled: settings.igdbEnabled,
+      clientIdPreview,
+      clientIdSource,
+      clientSecretSource,
+      error: e?.message || String(e),
+    };
+  }
 }
 
 export interface IgdbSearchResult {

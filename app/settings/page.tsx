@@ -72,7 +72,9 @@ interface Instance {
   isAdmin: boolean;
   igdbEnabled: boolean;
   twitchClientId: string;
+  hasTwitchClientIdFromEnv?: boolean;
   hasTwitchClientSecret: boolean;
+  twitchClientSecretFromEnv?: boolean;
   hltbEnabled: boolean;
   freeGamesEnabled: boolean;
   freeGamesTtlHours: number;
@@ -125,7 +127,18 @@ function SettingsContent() {
   const [instance, setInstance] = useState<Instance | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const [twitchClientIdInput, setTwitchClientIdInput] = useState("");
   const [twitchSecretInput, setTwitchSecretInput] = useState("");
+  const [igdbTesting, setIgdbTesting] = useState(false);
+  const [igdbTestResult, setIgdbTestResult] = useState<{
+    ok: boolean;
+    igdbEnabled?: boolean;
+    clientIdPreview?: string | null;
+    clientIdSource?: string;
+    clientSecretSource?: string;
+    sampleGame?: string | null;
+    error?: string;
+  } | null>(null);
   const [steamKeyInput, setSteamKeyInput] = useState("");
   const [steamGridDbKeyInput, setSteamGridDbKeyInput] = useState("");
   const [sharedPsnNpssoInput, setSharedPsnNpssoInput] = useState("");
@@ -169,6 +182,12 @@ function SettingsContent() {
       setDimStrength(prefs.dimStrength);
     }
   }, [prefs]);
+
+  useEffect(() => {
+    if (instance) {
+      setTwitchClientIdInput(instance.twitchClientId ?? "");
+    }
+  }, [instance]);
 
   useEffect(() => {
     if (instance?.isAdmin) loadUsers();
@@ -227,6 +246,34 @@ function SettingsContent() {
     setSteamGridDbKeyInput("");
     setSharedPsnNpssoInput("");
     setStatusMsg("Saved.");
+  }
+
+  async function testIgdb() {
+    setIgdbTesting(true);
+    setIgdbTestResult(null);
+    try {
+      // Save any pending credential edits before testing so we test what's on screen.
+      const pendingPatch: { twitchClientId?: string; twitchClientSecret?: string } = {};
+      if (instance && twitchClientIdInput.trim() !== (instance.twitchClientId ?? "").trim()) {
+        pendingPatch.twitchClientId = twitchClientIdInput.trim();
+      }
+      if (twitchSecretInput.trim()) {
+        pendingPatch.twitchClientSecret = twitchSecretInput.trim();
+      }
+      if (Object.keys(pendingPatch).length > 0) {
+        await saveInstance(pendingPatch);
+      }
+
+      const res = await fetch("/api/igdb/test", { method: "POST" });
+      const data = await res.json();
+      setIgdbTestResult(
+        res.ok ? data : { ok: false, error: data?.error ?? `HTTP ${res.status}` }
+      );
+    } catch (e: any) {
+      setIgdbTestResult({ ok: false, error: e?.message || "IGDB test request failed." });
+    } finally {
+      setIgdbTesting(false);
+    }
   }
 
   function updateBand(i: number, patch: Partial<ScoreBand>) {
@@ -1169,17 +1216,36 @@ function SettingsContent() {
                   </div>
                   <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="label">Twitch Client ID</label>
+                      <label className="label">
+                        Twitch Client ID{" "}
+                        {instance.hasTwitchClientIdFromEnv && (
+                          <span className="text-emerald-400">(set via .env)</span>
+                        )}
+                      </label>
                       <input
                         className="field"
-                        defaultValue={instance.twitchClientId}
-                        onBlur={(e) => saveInstance({ twitchClientId: e.target.value })}
+                        placeholder={
+                          instance.hasTwitchClientIdFromEnv
+                            ? "Using TWITCH_CLIENT_ID from .env"
+                            : ""
+                        }
+                        value={twitchClientIdInput}
+                        onChange={(e) => setTwitchClientIdInput(e.target.value)}
+                        onBlur={() => {
+                          if (twitchClientIdInput.trim() !== (instance.twitchClientId ?? "").trim()) {
+                            saveInstance({ twitchClientId: twitchClientIdInput.trim() });
+                          }
+                        }}
                       />
                     </div>
                     <div>
                       <label className="label">
                         Twitch Client Secret{" "}
-                        {instance.hasTwitchClientSecret && <span className="text-emerald-400">(set)</span>}
+                        {instance.hasTwitchClientSecret && (
+                          <span className="text-emerald-400">
+                            ({instance.twitchClientSecretFromEnv ? "set via .env" : "set"})
+                          </span>
+                        )}
                       </label>
                       <input
                         type="password"
@@ -1188,10 +1254,72 @@ function SettingsContent() {
                         value={twitchSecretInput}
                         onChange={(e) => setTwitchSecretInput(e.target.value)}
                         onBlur={() =>
-                          twitchSecretInput && saveInstance({ twitchClientSecret: twitchSecretInput })
+                          twitchSecretInput.trim() &&
+                          saveInstance({ twitchClientSecret: twitchSecretInput.trim() })
                         }
                       />
                     </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={testIgdb}
+                      disabled={igdbTesting}
+                      className="btn-secondary h-8 px-3 text-xs"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${igdbTesting ? "animate-spin" : ""}`} />
+                      {igdbTesting ? "Testing IGDB…" : "Test connection"}
+                    </button>
+                    {igdbTestResult && (
+                      <div
+                        className={`flex flex-1 items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          igdbTestResult.ok
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-red-500/30 bg-red-500/10 text-red-300"
+                        }`}
+                      >
+                        {igdbTestResult.ok ? (
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        ) : (
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        )}
+                        <div className="min-w-0 break-words">
+                          {igdbTestResult.ok ? (
+                            <>
+                              IGDB connected
+                              {igdbTestResult.sampleGame
+                                ? ` (verified with "${igdbTestResult.sampleGame}")`
+                                : ""}
+                              {igdbTestResult.clientIdPreview && (
+                                <span className="text-mute">
+                                  {" "}
+                                  · Client ID {igdbTestResult.clientIdPreview} (
+                                  {igdbTestResult.clientIdSource})
+                                </span>
+                              )}
+                              {!igdbTestResult.igdbEnabled && (
+                                <span className="ml-1 text-amber">
+                                  · Note: IGDB toggle above is currently off.
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {igdbTestResult.error}
+                              {igdbTestResult.clientIdSource && (
+                                <span className="mt-0.5 block text-[11px] opacity-80">
+                                  Sources: Client ID ({igdbTestResult.clientIdSource}
+                                  {igdbTestResult.clientIdPreview
+                                    ? `, ${igdbTestResult.clientIdPreview}`
+                                    : ""}
+                                  ) · Client Secret ({igdbTestResult.clientSecretSource})
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

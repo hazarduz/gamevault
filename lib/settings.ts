@@ -49,12 +49,38 @@ export async function updateSettings(data: {
   });
 }
 
-export async function getTwitchCredentials() {
+function cleanCredential(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export async function getTwitchCredentialsWithSource() {
   const settings = await getSettings();
+  const dbId = cleanCredential(settings.twitchClientId);
+  const envId = cleanCredential(process.env.TWITCH_CLIENT_ID);
+  const dbSecret = cleanCredential(settings.twitchClientSecret);
+  const envSecret = cleanCredential(process.env.TWITCH_CLIENT_SECRET);
+
   return {
-    clientId: settings.twitchClientId || process.env.TWITCH_CLIENT_ID || "",
-    clientSecret: settings.twitchClientSecret || process.env.TWITCH_CLIENT_SECRET || "",
+    clientId: dbId || envId,
+    clientSecret: dbSecret || envSecret,
+    clientIdSource: (dbId ? "settings" : envId ? "env" : "none") as "settings" | "env" | "none",
+    clientSecretSource: (dbSecret ? "settings" : envSecret ? "env" : "none") as
+      | "settings"
+      | "env"
+      | "none",
   };
+}
+
+export async function getTwitchCredentials() {
+  const { clientId, clientSecret } = await getTwitchCredentialsWithSource();
+  return { clientId, clientSecret };
 }
 
 export async function getSteamApiKey(): Promise<string> {

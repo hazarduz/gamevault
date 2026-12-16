@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSettings, updateSettings } from "@/lib/settings";
+import { clearIgdbTokenCache } from "@/lib/igdb";
 import { isAdmin } from "@/lib/tenant";
 import { withApiHandler, requireUser, requireAdmin, parseJsonBody } from "@/server/http";
 
@@ -31,7 +32,12 @@ function serialize(settings: Awaited<ReturnType<typeof getSettings>>, admin: boo
     isAdmin: admin,
     igdbEnabled: settings.igdbEnabled,
     twitchClientId: settings.twitchClientId ?? "",
-    hasTwitchClientSecret: !!settings.twitchClientSecret,
+    hasTwitchClientIdFromEnv: !settings.twitchClientId && !!process.env.TWITCH_CLIENT_ID?.trim(),
+    hasTwitchClientSecret: !!(
+      settings.twitchClientSecret || process.env.TWITCH_CLIENT_SECRET?.trim()
+    ),
+    twitchClientSecretFromEnv:
+      !settings.twitchClientSecret && !!process.env.TWITCH_CLIENT_SECRET?.trim(),
     hltbEnabled: settings.hltbEnabled,
     freeGamesEnabled: settings.freeGamesEnabled,
     freeGamesTtlHours: settings.freeGamesTtlHours,
@@ -96,12 +102,18 @@ export const PATCH = withApiHandler(async (req) => {
     data.updateGithubToken = body.updateGithubToken.trim();
   }
   if (body.priceChartingEnabled !== undefined) data.priceChartingEnabled = body.priceChartingEnabled;
-  if (body.twitchClientId !== undefined) data.twitchClientId = body.twitchClientId.trim() || null;
+  let twitchChanged = false;
+  if (body.twitchClientId !== undefined) {
+    data.twitchClientId = body.twitchClientId.trim() || null;
+    twitchChanged = true;
+  }
   if (body.twitchClientSecret !== undefined && body.twitchClientSecret.trim() !== "") {
     data.twitchClientSecret = body.twitchClientSecret.trim();
+    twitchChanged = true;
   }
   if (body.currencyApiUrl !== undefined) data.currencyApiUrl = body.currencyApiUrl.trim() || null;
 
   const updated = await updateSettings(data);
+  if (twitchChanged) clearIgdbTokenCache();
   return NextResponse.json(serialize(updated, true));
 });

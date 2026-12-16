@@ -3,6 +3,21 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.1.1] - 2026-12-16
+
+- **Fixed IGDB `401 Authorization Failure` on Discover, Indie Gems & Release
+  Calendar**: Keyed the in-memory Twitch App Access Token cache to the active
+  Client ID & Secret, cleared it immediately whenever Twitch credentials are
+  saved in Settings, deduplicated concurrent token requests (preventing
+  parallel loads from burning through Twitch's 25-token limit), added automatic
+  token refresh + retry on `401` (and brief retry on `429`), switched Twitch
+  OAuth token exchange to a `no-store` form-encoded POST body, and sanitized
+  stray whitespace/quotes from credentials.
+- **IGDB connection diagnostic in Settings**: Added a **Test connection** button
+  under **Settings → Site Admin → IGDB Metadata** (`POST /api/igdb/test`) that
+  tests a fresh Twitch token + live IGDB query and clearly displays whether
+  Client ID and Secret are loaded from Settings or `.env`.
+
 ## [2.1.0] - 2026-12-16
 
 - **Bulk media type editing on the home page**: Added a one-click `Digital |
