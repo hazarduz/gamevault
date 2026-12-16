@@ -206,12 +206,12 @@ export default async function AchievementsPage({
           </p>
         </div>
       ) : (
-        <div className="gv-surface divide-y divide-ink-line/70 overflow-hidden">
+        <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2 2xl:grid-cols-3">
           {feed.map((item) => (
             <Link
               key={item.key}
               href={`/games/${item.game.id}`}
-              className="group flex items-center gap-2.5 px-3 py-2.5 transition hover:bg-ink-softer/70 sm:gap-3.5 sm:px-4 sm:py-3"
+              className="gv-surface group flex items-center gap-2.5 px-3 py-2.5 transition hover:border-mute/70 hover:bg-ink-softer/70 sm:gap-3.5 sm:px-4 sm:py-3"
             >
               <div
                 className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-lg border-2 bg-ink-softer sm:h-11 sm:w-11 ${

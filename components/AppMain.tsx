@@ -8,7 +8,7 @@ export default function AppMain({ children }: { children: React.ReactNode }) {
 
   return (
     <main className={`gv-main ${isAuthPage ? "gv-main-auth" : ""}`}>
-      <div className="mx-auto w-full max-w-[1680px]">{children}</div>
+      <div className="w-full">{children}</div>
     </main>
   );
 }

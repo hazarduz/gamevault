@@ -107,13 +107,13 @@ export default function DiscoverGrid({ suggestions }: { suggestions: Suggestion[
         )}
       </div>
       {msg && <p className="mb-4 text-sm text-amber">{msg}</p>}
-      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr))]">
         {visible.map((s) => {
           const done = added.has(s.igdbId);
           return (
             <div
               key={s.igdbId}
-              className={`flex gap-3 rounded-card border border-ink-line bg-ink-soft p-3 transition ${
+              className={`flex gap-3.5 rounded-card border border-ink-line bg-ink-soft p-3.5 transition ${
                 done ? "opacity-40" : ""
               }`}
             >
@@ -136,13 +136,13 @@ export default function DiscoverGrid({ suggestions }: { suggestions: Suggestion[
                     {s.summary}
                   </p>
                 )}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
+                <div className="mt-auto space-y-1.5 pt-2.5">
                   {done ? (
                     <span className="text-xs text-mute">Added ✓</span>
                   ) : (
                     <>
                       <select
-                        className="field w-full text-xs"
+                        className="field h-8 w-full py-1 text-xs"
                         value={choice[s.igdbId] ?? defaultPlatform(s.platforms)}
                         onChange={(e) =>
                           setChoice((c) => ({ ...c, [s.igdbId]: e.target.value }))
@@ -154,22 +154,24 @@ export default function DiscoverGrid({ suggestions }: { suggestions: Suggestion[
                           </option>
                         ))}
                       </select>
-                      <button
-                        type="button"
-                        onClick={() => addGame(s, true)}
-                        disabled={busyId === s.igdbId}
-                        className="btn-primary text-xs"
-                      >
-                        {busyId === s.igdbId ? "…" : "Wishlist"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => addGame(s, false)}
-                        disabled={busyId === s.igdbId}
-                        className="btn-secondary text-xs"
-                      >
-                        {busyId === s.igdbId ? "…" : "Add to collection"}
-                      </button>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => addGame(s, true)}
+                          disabled={busyId === s.igdbId}
+                          className="btn-primary h-8 whitespace-nowrap px-2 text-xs"
+                        >
+                          {busyId === s.igdbId ? "…" : "Wishlist"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => addGame(s, false)}
+                          disabled={busyId === s.igdbId}
+                          className="btn-secondary h-8 whitespace-nowrap px-2 text-xs"
+                        >
+                          {busyId === s.igdbId ? "…" : "+ Collection"}
+                        </button>
+                      </div>
                     </>
                   )}
                 </div>

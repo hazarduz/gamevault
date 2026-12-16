@@ -113,7 +113,7 @@ export default function AddGamePage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl">
+    <div className="w-full max-w-4xl">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="font-display text-2xl font-bold text-parchment">Add a game</h1>
         <Link href="/settings" className="text-xs text-amber hover:underline">

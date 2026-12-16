@@ -750,7 +750,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
   );
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="w-full">
       <div className="mb-4">
         <Link
           href="/"
@@ -857,7 +857,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
         )}
       </div>
 
-      <div className="grid gap-8 md:grid-cols-[240px_1fr]">
+      <div className="grid gap-8 md:grid-cols-[240px_1fr] xl:grid-cols-[280px_1fr]">
         {/* Desktop left cover & action rail (md+) */}
         <aside className="hidden md:block">
           <div className="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink-line bg-ink-softer shadow-card">
@@ -1174,7 +1174,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
           </div>
 
           {game.summary && (
-            <p className="max-w-xl text-sm leading-relaxed text-parchment/90 md:mt-4">
+            <p className="max-w-3xl text-sm leading-relaxed text-parchment/90 md:mt-4">
               {game.summary}
             </p>
           )}
@@ -1236,7 +1236,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
           </section>
 
           {/* --- Scores & personal details --- */}
-          <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:mt-8">
+          <section className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 md:mt-8 lg:grid-cols-3 2xl:grid-cols-5">
           <div>
             <label className="label">Platform</label>
             <select
@@ -1478,7 +1478,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                       No trophies came back for this title — try refreshing.
                     </p>
                   ) : (
-                    <div className="mt-3 space-y-1.5">
+                    <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-2 2xl:grid-cols-3">
                       {game.trophies.map((t) => {
                         const key = trophyRevealKey(t);
                         const isHiddenLocked = t.hidden && !t.earned;
@@ -1657,7 +1657,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                       refreshing.
                     </p>
                   ) : (
-                    <div className="mt-3 space-y-1.5">
+                    <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-2 2xl:grid-cols-3">
                       {game.achievements.map((a) => {
                         const icon = a.earned ? a.iconUrl : a.iconGrayUrl ?? a.iconUrl;
                         const key = achievementRevealKey(a);
@@ -1788,7 +1788,7 @@ export default function GameDetailPage({ params }: { params: { id: string } }) {
                     No achievements came back for this game — try refreshing.
                   </p>
                 ) : (
-                  <div className="mt-3 space-y-1.5">
+                  <div className="mt-3 grid grid-cols-1 gap-2 xl:grid-cols-2 2xl:grid-cols-3">
                     {game.retroAchievements.map((a) => (
                       <div
                         key={a.id}

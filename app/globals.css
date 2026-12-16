@@ -103,6 +103,18 @@ body {
   }
 }
 
+@media (min-width: 1920px) {
+  .gv-main {
+    padding: 2rem 2.75rem 5rem 2.75rem;
+  }
+}
+
+@media (min-width: 2560px) {
+  .gv-main {
+    padding: 2.25rem 3.25rem 5rem 3.25rem;
+  }
+}
+
 .gv-main-auth {
   margin-left: 0 !important;
   padding-top: 2rem !important;
@@ -111,14 +123,14 @@ body {
 /* Fluid auto-fill cover grids: gracefully adapt from 320px split-screen to 4K ultrawide */
 .gv-grid-large {
   display: grid;
-  gap: clamp(0.75rem, 1.4vw, 1.125rem);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(138px, 16vw, 188px)), 1fr));
+  gap: clamp(0.75rem, 1.1vw, 1.25rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(144px, 11vw, 204px)), 1fr));
 }
 
 .gv-grid-small {
   display: grid;
-  gap: clamp(0.5rem, 0.9vw, 0.75rem);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(104px, 11.5vw, 138px)), 1fr));
+  gap: clamp(0.5rem, 0.8vw, 0.85rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(106px, 8.5vw, 148px)), 1fr));
 }
 
 /* --- Form Controls & Tactile Surfaces --- */

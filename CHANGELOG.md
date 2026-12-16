@@ -3,6 +3,26 @@
 Each version's section becomes its GitHub Release notes. Settings → Updates
 shows every section between the version you're running and the latest.
 
+## [2.2.0] - 2026-12-16
+
+- **Full-width high-resolution & ultrawide layout**: Removed the fixed
+  `1680px` centered main wrapper (`AppMain`) and narrow `max-w-*` page caps so
+  Collection, Wishlist, Play List, Discover, Indie Gems, Release Calendar,
+  Achievements, Settings, and Game Detail pages anchor cleanly next to the
+  sidebar and fill 1440p, ultrawide, and 4K displays without dead side margins.
+- **Responsive wide-screen grids**:
+  - Tuned cover grids (`.gv-grid-large`, `.gv-grid-small`) and added 1920px+ /
+    2560px+ horizontal padding breakpoints plus a wider desktop search box.
+  - Upgraded **Discover** and **Indie Gems** cards to cleaner proportions
+    (`350px` min width) with `Wishlist` and `+ Collection` neatly side-by-side
+    on a single row.
+  - Reorganized **Settings → Site Admin** into balanced 2-column card rows on
+    `xl+` screens and removed the centered `max-w-6xl` wrapper across all
+    Settings tabs.
+  - Upgraded **Release Calendar**, **Achievements**, and **Game Detail**
+    trophy/achievement lists and metadata fields into responsive multi-column
+    grids on wide monitors.
+
 ## [2.1.1] - 2026-12-16
 
 - **Fixed IGDB `401 Authorization Failure` on Discover, Indie Gems & Release

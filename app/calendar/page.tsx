@@ -31,7 +31,7 @@ export default async function CalendarPage() {
   ]);
 
   return (
-    <div className="max-w-3xl">
+    <div className="w-full">
       <h1 className="font-display text-2xl font-bold text-parchment">
         Release Calendar
       </h1>

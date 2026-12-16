@@ -185,7 +185,7 @@ export default function CalendarView({
                   month: "long",
                 })}
               </h3>
-              <div className="space-y-2">
+              <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))]">
                 {items.map((r) => {
                   const owned = existing.has(r.igdbId);
                   const done = added.has(r.igdbId);

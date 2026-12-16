@@ -478,7 +478,7 @@ function SettingsContent() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="w-full space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-parchment sm:text-3xl">
@@ -1102,106 +1102,138 @@ function SettingsContent() {
           {/* --- SITE ADMINISTRATION TAB (ADMIN ONLY) --- */}
           {tab === "admin" && instance.isAdmin && (
             <div className="space-y-6">
-              {/* Shared Instance PlayStation Token (Exophase Model!) */}
-              <section className="gv-surface p-5 sm:p-6">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-lg font-bold text-parchment">
-                        Shared PlayStation Service Token
-                      </h2>
-                      <span className="rounded-full border border-teal/40 bg-teal/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
-                        Exophase-style
-                      </span>
-                    </div>
-                    <p className="mt-1 text-sm text-mute">
-                      Configure one instance-wide PlayStation NPSSO token so any user on this GameVault can
-                      sync simply by entering their public PSN Online ID — no personal NPSSO token required.
-                    </p>
-                  </div>
-                  <Toggle
-                    checked={instance.sharedPsnEnabled}
-                    onChange={(v) => saveInstance({ sharedPsnEnabled: v })}
-                  />
-                </div>
-
-                {instance.sharedPsnLastError && (
-                  <p className="mt-3 text-xs text-amber">{instance.sharedPsnLastError}</p>
-                )}
-
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-                  <div className="flex-1">
-                    <label className="label">
-                      Shared NPSSO token{" "}
-                      {instance.hasSharedPsnNpsso && (
-                        <span className="text-emerald-400">(active &amp; auto-refreshing)</span>
-                      )}
-                    </label>
-                    <input
-                      type="password"
-                      className="field"
-                      placeholder={instance.hasSharedPsnNpsso ? "••••••••••••••••" : "Paste 64-char NPSSO token"}
-                      value={sharedPsnNpssoInput}
-                      onChange={(e) => setSharedPsnNpssoInput(e.target.value)}
-                      onBlur={() =>
-                        sharedPsnNpssoInput.trim() &&
-                        saveInstance({ sharedPsnNpsso: sharedPsnNpssoInput.trim() })
-                      }
-                    />
-                  </div>
-                  {instance.hasSharedPsnNpsso && (
-                    <button
-                      type="button"
-                      onClick={() => saveInstance({ clearSharedPsnNpsso: true })}
-                      className="btn-secondary text-xs text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Clear token
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              {/* Core API Integrations */}
-              <section className="gv-surface divide-y divide-ink-line/70 p-5 sm:p-6">
-                <div className="pb-5">
-                  <div className="flex items-center justify-between gap-3">
+              {/* Row 1: Shared PlayStation Service Token + Users & Invites */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <section className="gv-surface p-5 sm:p-6">
+                  <div className="flex items-start justify-between gap-3">
                     <div>
-                      <h2 className="font-display text-base font-bold text-parchment">Steam Web API</h2>
-                      <p className="mt-0.5 text-xs text-mute">
-                        One free key covers all users — get one at{" "}
-                        <a
-                          className="inline-flex items-center gap-0.5 text-amber hover:underline"
-                          href="https://steamcommunity.com/dev/apikey"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          steamcommunity.com/dev/apikey <ExternalLink className="h-3 w-3" />
-                        </a>
-                        .
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-display text-lg font-bold text-parchment">
+                          Shared PlayStation Service Token
+                        </h2>
+                        <span className="rounded-full border border-teal/40 bg-teal/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal">
+                          Exophase-style
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-mute">
+                        Configure one instance-wide PlayStation NPSSO token so any user on this GameVault can
+                        sync simply by entering their public PSN Online ID — no personal NPSSO token required.
                       </p>
                     </div>
                     <Toggle
-                      checked={instance.steamImportEnabled}
-                      onChange={(v) => saveInstance({ steamImportEnabled: v })}
+                      checked={instance.sharedPsnEnabled}
+                      onChange={(v) => saveInstance({ sharedPsnEnabled: v })}
                     />
                   </div>
-                  <div className="mt-3">
-                    <label className="label">
-                      Steam Web API Key {instance.hasSteamApiKey && <span className="text-emerald-400">(set)</span>}
-                    </label>
-                    <input
-                      type="password"
-                      className="field"
-                      placeholder={instance.hasSteamApiKey ? "••••••••" : ""}
-                      value={steamKeyInput}
-                      onChange={(e) => setSteamKeyInput(e.target.value)}
-                      onBlur={() => steamKeyInput && saveInstance({ steamApiKey: steamKeyInput })}
-                    />
-                  </div>
-                </div>
 
-                <div className="py-5">
+                  {instance.sharedPsnLastError && (
+                    <p className="mt-3 text-xs text-amber">{instance.sharedPsnLastError}</p>
+                  )}
+
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+                    <div className="flex-1">
+                      <label className="label">
+                        Shared NPSSO token{" "}
+                        {instance.hasSharedPsnNpsso && (
+                          <span className="text-emerald-400">(active &amp; auto-refreshing)</span>
+                        )}
+                      </label>
+                      <input
+                        type="password"
+                        className="field"
+                        placeholder={instance.hasSharedPsnNpsso ? "••••••••••••••••" : "Paste 64-char NPSSO token"}
+                        value={sharedPsnNpssoInput}
+                        onChange={(e) => setSharedPsnNpssoInput(e.target.value)}
+                        onBlur={() =>
+                          sharedPsnNpssoInput.trim() &&
+                          saveInstance({ sharedPsnNpsso: sharedPsnNpssoInput.trim() })
+                        }
+                      />
+                    </div>
+                    {instance.hasSharedPsnNpsso && (
+                      <button
+                        type="button"
+                        onClick={() => saveInstance({ clearSharedPsnNpsso: true })}
+                        className="btn-secondary text-xs text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Clear token
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                <section className="gv-surface p-5 sm:p-6">
+                  <div className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-amber" />
+                    <h2 className="font-display text-lg font-bold text-parchment">Users &amp; Invites</h2>
+                  </div>
+                  <p className="mt-1 text-sm text-mute">
+                    Each user has an isolated collection and personal credentials.
+                  </p>
+
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                    <input
+                      className="field flex-1"
+                      placeholder="New username"
+                      value={newUserName}
+                      onChange={(e) => setNewUserName(e.target.value)}
+                    />
+                    <button type="button" onClick={inviteUser} className="btn-primary text-xs">
+                      <Copy className="h-3.5 w-3.5" />
+                      Create &amp; copy invite
+                    </button>
+                  </div>
+                  {usersMsg && <p className="mt-2 text-xs text-amber">{usersMsg}</p>}
+
+                  <div className="mt-4 divide-y divide-ink-line/70 overflow-hidden rounded-xl border border-ink-line">
+                    {users.map((u) => (
+                      <div
+                        key={u.id}
+                        className="flex flex-wrap items-center justify-between gap-2 bg-ink-softer/30 px-3.5 py-2.5 text-sm"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-parchment">{u.username}</span>
+                          {u.role === "admin" && (
+                            <span className="rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber">
+                              admin
+                            </span>
+                          )}
+                          {u.pending && (
+                            <span className="text-xs text-mute">
+                              {u.inviteExpired ? "invite expired" : "invite pending"}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {u.pending && (
+                            <button
+                              type="button"
+                              onClick={() => regenInvite(u.id)}
+                              className="btn-secondary h-7 px-2.5 text-xs"
+                            >
+                              {u.inviteExpired ? "New link" : "Copy link"}
+                            </button>
+                          )}
+                          {u.role !== "admin" && (
+                            <button
+                              type="button"
+                              onClick={() => deleteUser(u)}
+                              className="btn-secondary h-7 px-2.5 text-xs text-red-400"
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 2: Core API Integrations in balanced 2-column cards */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <section className="gv-surface p-5 sm:p-6">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <h2 className="font-display text-base font-bold text-parchment">IGDB Metadata</h2>
@@ -1214,7 +1246,7 @@ function SettingsContent() {
                       onChange={(v) => saveInstance({ igdbEnabled: v })}
                     />
                   </div>
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="label">
                         Twitch Client ID{" "}
@@ -1321,156 +1353,128 @@ function SettingsContent() {
                       </div>
                     )}
                   </div>
-                </div>
+                </section>
 
-                <div className="py-5">
-                  <h2 className="font-display text-base font-bold text-parchment">SteamGridDB Cover Art</h2>
-                  <p className="mt-0.5 text-xs text-mute">
-                    Community portrait cover art fallback from{" "}
-                    <a
-                      className="inline-flex items-center gap-0.5 text-amber hover:underline"
-                      href="https://www.steamgriddb.com/profile/preferences/api"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      steamgriddb.com <ExternalLink className="h-3 w-3" />
-                    </a>
-                    .
-                  </p>
-                  <div className="mt-3">
-                    <label className="label">
-                      API Key {instance.hasSteamGridDbApiKey && <span className="text-emerald-400">(set)</span>}
-                    </label>
-                    <input
-                      type="password"
-                      className="field"
-                      placeholder={instance.hasSteamGridDbApiKey ? "••••••••" : ""}
-                      value={steamGridDbKeyInput}
-                      onChange={(e) => setSteamGridDbKeyInput(e.target.value)}
-                      onBlur={() =>
-                        steamGridDbKeyInput && saveInstance({ steamGridDbApiKey: steamGridDbKeyInput })
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 py-5 sm:grid-cols-2">
-                  <div className="rounded-xl border border-ink-line/70 bg-ink-softer/30 p-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-parchment">Currently Free Feed</span>
+                <section className="gv-surface divide-y divide-ink-line/70 p-5 sm:p-6">
+                  <div className="pb-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-parchment">Steam Web API</h2>
+                        <p className="mt-0.5 text-xs text-mute">
+                          One free key covers all users — get one at{" "}
+                          <a
+                            className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                            href="https://steamcommunity.com/dev/apikey"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            steamcommunity.com/dev/apikey <ExternalLink className="h-3 w-3" />
+                          </a>
+                          .
+                        </p>
+                      </div>
                       <Toggle
-                        checked={instance.freeGamesEnabled}
-                        onChange={(v) => saveInstance({ freeGamesEnabled: v })}
+                        checked={instance.steamImportEnabled}
+                        onChange={(v) => saveInstance({ steamImportEnabled: v })}
                       />
                     </div>
                     <div className="mt-3">
-                      <label className="label">Refresh interval (hours)</label>
+                      <label className="label">
+                        Steam Web API Key {instance.hasSteamApiKey && <span className="text-emerald-400">(set)</span>}
+                      </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={168}
-                        className="field text-xs"
-                        defaultValue={instance.freeGamesTtlHours}
-                        onBlur={(e) => {
-                          const n = Math.min(168, Math.max(1, Math.round(Number(e.target.value))));
-                          if (Number.isFinite(n)) saveInstance({ freeGamesTtlHours: n });
-                        }}
+                        type="password"
+                        className="field"
+                        placeholder={instance.hasSteamApiKey ? "••••••••" : ""}
+                        value={steamKeyInput}
+                        onChange={(e) => setSteamKeyInput(e.target.value)}
+                        onBlur={() => steamKeyInput && saveInstance({ steamApiKey: steamKeyInput })}
                       />
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-ink-line/70 bg-ink-softer/30 p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-bold text-parchment">HowLongToBeat</span>
-                      <Toggle
-                        checked={instance.hltbEnabled}
-                        onChange={(v) => saveInstance({ hltbEnabled: v })}
+                  <div className="pt-5">
+                    <h2 className="font-display text-base font-bold text-parchment">SteamGridDB Cover Art</h2>
+                    <p className="mt-0.5 text-xs text-mute">
+                      Community portrait cover art fallback from{" "}
+                      <a
+                        className="inline-flex items-center gap-0.5 text-amber hover:underline"
+                        href="https://www.steamgriddb.com/profile/preferences/api"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        steamgriddb.com <ExternalLink className="h-3 w-3" />
+                      </a>
+                      .
+                    </p>
+                    <div className="mt-3">
+                      <label className="label">
+                        API Key {instance.hasSteamGridDbApiKey && <span className="text-emerald-400">(set)</span>}
+                      </label>
+                      <input
+                        type="password"
+                        className="field"
+                        placeholder={instance.hasSteamGridDbApiKey ? "••••••••" : ""}
+                        value={steamGridDbKeyInput}
+                        onChange={(e) => setSteamGridDbKeyInput(e.target.value)}
+                        onBlur={() =>
+                          steamGridDbKeyInput && saveInstance({ steamGridDbApiKey: steamGridDbKeyInput })
+                        }
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-2 border-t border-ink-line/60 pt-3">
-                      <span className="font-display text-sm font-bold text-parchment">PriceCharting</span>
-                      <Toggle
-                        checked={instance.priceChartingEnabled}
-                        onChange={(v) => saveInstance({ priceChartingEnabled: v })}
-                      />
-                    </div>
-                    <input
-                      className="field text-xs"
-                      defaultValue={instance.currencyApiUrl}
-                      placeholder="https://open.er-api.com/v6/latest/USD"
-                      onBlur={(e) => saveInstance({ currencyApiUrl: e.target.value })}
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 3: Feeds & Pricing */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                <section className="gv-surface p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-base font-bold text-parchment">Currently Free Feed</span>
+                    <Toggle
+                      checked={instance.freeGamesEnabled}
+                      onChange={(v) => saveInstance({ freeGamesEnabled: v })}
                     />
                   </div>
-                </div>
-              </section>
+                  <div className="mt-3">
+                    <label className="label">Refresh interval (hours)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={168}
+                      className="field text-xs"
+                      defaultValue={instance.freeGamesTtlHours}
+                      onBlur={(e) => {
+                        const n = Math.min(168, Math.max(1, Math.round(Number(e.target.value))));
+                        if (Number.isFinite(n)) saveInstance({ freeGamesTtlHours: n });
+                      }}
+                    />
+                  </div>
+                </section>
 
-              {/* Users & Invites */}
-              <section className="gv-surface p-5 sm:p-6">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-amber" />
-                  <h2 className="font-display text-lg font-bold text-parchment">Users &amp; Invites</h2>
-                </div>
-                <p className="mt-1 text-sm text-mute">
-                  Each user has an isolated collection and personal credentials.
-                </p>
-
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <section className="gv-surface space-y-3 p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-base font-bold text-parchment">HowLongToBeat</span>
+                    <Toggle
+                      checked={instance.hltbEnabled}
+                      onChange={(v) => saveInstance({ hltbEnabled: v })}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-ink-line/60 pt-3">
+                    <span className="font-display text-base font-bold text-parchment">PriceCharting</span>
+                    <Toggle
+                      checked={instance.priceChartingEnabled}
+                      onChange={(v) => saveInstance({ priceChartingEnabled: v })}
+                    />
+                  </div>
                   <input
-                    className="field flex-1"
-                    placeholder="New username"
-                    value={newUserName}
-                    onChange={(e) => setNewUserName(e.target.value)}
+                    className="field text-xs"
+                    defaultValue={instance.currencyApiUrl}
+                    placeholder="https://open.er-api.com/v6/latest/USD"
+                    onBlur={(e) => saveInstance({ currencyApiUrl: e.target.value })}
                   />
-                  <button type="button" onClick={inviteUser} className="btn-primary text-xs">
-                    <Copy className="h-3.5 w-3.5" />
-                    Create &amp; copy invite
-                  </button>
-                </div>
-                {usersMsg && <p className="mt-2 text-xs text-amber">{usersMsg}</p>}
-
-                <div className="mt-4 divide-y divide-ink-line/70 overflow-hidden rounded-xl border border-ink-line">
-                  {users.map((u) => (
-                    <div
-                      key={u.id}
-                      className="flex flex-wrap items-center justify-between gap-2 bg-ink-softer/30 px-3.5 py-2.5 text-sm"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-parchment">{u.username}</span>
-                        {u.role === "admin" && (
-                          <span className="rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber">
-                            admin
-                          </span>
-                        )}
-                        {u.pending && (
-                          <span className="text-xs text-mute">
-                            {u.inviteExpired ? "invite expired" : "invite pending"}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {u.pending && (
-                          <button
-                            type="button"
-                            onClick={() => regenInvite(u.id)}
-                            className="btn-secondary h-7 px-2.5 text-xs"
-                          >
-                            {u.inviteExpired ? "New link" : "Copy link"}
-                          </button>
-                        )}
-                        {u.role !== "admin" && (
-                          <button
-                            type="button"
-                            onClick={() => deleteUser(u)}
-                            className="btn-secondary h-7 px-2.5 text-xs text-red-400"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
+                </section>
+              </div>
 
               {/* Full Instance Backup + Updates */}
               <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
